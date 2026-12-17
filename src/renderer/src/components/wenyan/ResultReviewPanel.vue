@@ -16,6 +16,7 @@ import type {
   ResultRecord,
   WenyanOmrBlock,
   WenyanOmrRawResult,
+  WenyanQuestion,
   WenyanRawResult,
   WenyanQuestionResult,
   WenyanRegion,
@@ -23,6 +24,7 @@ import type {
 import { useProjectsStore } from '@/stores/projects';
 import ResizeHandle from '@/components/common/ResizeHandle.vue';
 import OriginalCardViewer from '@/components/wenyan/OriginalCardViewer.vue';
+import QuestionPipelineReview from '@/components/wenyan/QuestionPipelineReview.vue';
 import ReviewQueue from '@/components/wenyan/ReviewQueue.vue';
 import { readStoredWidth } from '@/utils/resizable';
 import {
@@ -48,6 +50,8 @@ const props = withDefaults(
     regions?: WenyanRegion[];
     /** 机读块；viewer 按当前页叠加并累计题号区间（机读 a–b 题）。 */
     omrBlocks?: WenyanOmrBlock[];
+    /** 题目配置（供按题流水线展示纯人工标记、标准答案与评分细则）。 */
+    configQuestions?: WenyanQuestion[];
     /** review=结果复核与改分；trial=抽样试阅（标题改为抽样试阅，隐藏导出/仅补判分）。 */
     mode?: 'review' | 'trial';
     /** 第十轮：逐份“本轮任务标记”（来自 utils/taskMarks.buildTaskMarkMap）。 */
@@ -60,6 +64,7 @@ const props = withDefaults(
     expectSubjective: false,
     regions: () => [],
     omrBlocks: () => [],
+    configQuestions: () => [],
     mode: 'review',
     taskMarks: () => ({}),
   },
@@ -104,6 +109,27 @@ const draftPaperId = ref('');
 const pendingJump = ref<{ paperId: string; qid: string } | null>(null);
 
 const isTrial = computed(() => props.mode === 'trial');
+const REVIEW_LAYOUT_MODE_KEY = 'neuromark.review.layoutMode';
+function readLayoutMode(): 'paper' | 'question' {
+  try {
+    return window.localStorage.getItem(REVIEW_LAYOUT_MODE_KEY) === 'question'
+      ? 'question'
+      : 'paper';
+  } catch {
+    return 'paper';
+  }
+}
+const reviewLayoutMode = ref<'paper' | 'question'>(
+  props.mode === 'trial' ? 'paper' : readLayoutMode(),
+);
+watch(reviewLayoutMode, (mode) => {
+  if (isTrial.value) return;
+  try {
+    window.localStorage.setItem(REVIEW_LAYOUT_MODE_KEY, mode);
+  } catch {
+    // ignore
+  }
+});
 const pageTitle = computed(() =>
   isTrial.value ? '抽样试阅' : '结果复核与改分',
 );
@@ -1303,6 +1329,28 @@ async function openExportedFile(): Promise<void> {
           </div>
         </div>
         <div v-if="!isTrial" class="review-actions">
+          <div class="review-mode-switch" role="tablist" aria-label="复核视图模式">
+            <button
+              type="button"
+              role="tab"
+              class="review-mode-btn"
+              :class="{ 'is-active': reviewLayoutMode === 'paper' }"
+              :aria-selected="reviewLayoutMode === 'paper'"
+              @click="reviewLayoutMode = 'paper'"
+            >
+              按卷复核
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="review-mode-btn"
+              :class="{ 'is-active': reviewLayoutMode === 'question' }"
+              :aria-selected="reviewLayoutMode === 'question'"
+              @click="reviewLayoutMode = 'question'"
+            >
+              按题流水线
+            </button>
+          </div>
           <n-button
             v-if="gradeOnlyCandidates.length"
             size="small"
@@ -1331,7 +1379,7 @@ async function openExportedFile(): Promise<void> {
         </div>
       </div>
 
-      <div class="paper-strip">
+      <div v-if="reviewLayoutMode === 'paper' || isTrial" class="paper-strip">
         <span class="paper-strip-label">答卷</span>
         <select
           class="paper-select"
@@ -1381,6 +1429,17 @@ async function openExportedFile(): Promise<void> {
       </div>
     </div>
 
+    <QuestionPipelineReview
+      v-if="!isTrial && reviewLayoutMode === 'question'"
+      :project-id="projectId"
+      :papers="papers"
+      :results="results"
+      :raw-results="rawResults"
+      :regions="regions"
+      :config-questions="configQuestions"
+    />
+
+    <template v-else>
     <!-- 第七轮：主观题需复核清单（默认折叠；摘要计数 + 前几项预览常驻，点开可跳转） -->
     <div v-if="showReviewQueue" class="review-queue-wrap">
       <ReviewQueue
@@ -1820,6 +1879,7 @@ async function openExportedFile(): Promise<void> {
       description="选择上方答卷查看复核。"
       class="review-empty"
     />
+    </template>
   </div>
 </template>
 
@@ -1855,6 +1915,32 @@ async function openExportedFile(): Promise<void> {
   border-radius: 18px;
   background: rgba(255, 255, 255, 0.88);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+}
+
+.review-mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.review-mode-btn {
+  padding: 4px 11px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.review-mode-btn.is-active {
+  background: #ffffff;
+  color: var(--accent-ink, #0f5661);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
 }
 
 .review-toolbar-top {

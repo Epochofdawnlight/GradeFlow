@@ -103,6 +103,16 @@ const exportDialogVisible = ref(false);
 const exportJsonLoading = ref(false);
 const exportExcelLoading = ref(false);
 const exportQuestionAccuracyExcelLoading = ref(false);
+const exportCardsLoading = ref(false);
+const errorReportLoading = ref(false);
+const errorReportModalVisible = ref(false);
+const errorReportMarkdown = ref('');
+const errorReportMeta = ref<{
+  studentCount: number;
+  subjectiveQuestionCount: number;
+  objectiveQuestionCount: number;
+} | null>(null);
+const exportErrorReportLoading = ref(false);
 const exportScope = ref<ResultExportScope>('graded');
 const scoreDistributionChartRef = ref<HTMLElement | null>(null);
 const classCompareChartRef = ref<HTMLElement | null>(null);
@@ -758,6 +768,77 @@ function handleAppearanceChanged(): void {
   });
 }
 
+async function handleExportDiagnosticCards(): Promise<void> {
+  if (!props.projectId || exportCardsLoading.value) return;
+  exportCardsLoading.value = true;
+  try {
+    const res = await window.neuromark.wenyan.exportDiagnosticCardsPdf(props.projectId);
+    if (res.canceled || !res.outputPath) return;
+    message.success(
+      `已导出 ${res.cardCount} 张学生诊断卡（10生一页，共 ${res.pageCount} 页 A4）。`,
+    );
+    await window.neuromark.app.openPath(res.outputPath);
+  } catch (error) {
+    message.error(
+      error instanceof Error ? error.message : '导出学生诊断卡失败。',
+    );
+  } finally {
+    exportCardsLoading.value = false;
+  }
+}
+
+async function handleGenerateErrorReport(): Promise<void> {
+  if (!props.projectId || errorReportLoading.value) return;
+  errorReportLoading.value = true;
+  errorReportModalVisible.value = true;
+  try {
+    const res = await window.neuromark.wenyan.generateErrorReport(props.projectId);
+    errorReportMarkdown.value = res.markdown;
+    errorReportMeta.value = {
+      studentCount: res.studentCount,
+      subjectiveQuestionCount: res.subjectiveQuestionCount,
+      objectiveQuestionCount: res.objectiveQuestionCount,
+    };
+  } catch (error) {
+    errorReportModalVisible.value = false;
+    message.error(
+      error instanceof Error ? error.message : '生成讲评课错因报告失败。',
+    );
+  } finally {
+    errorReportLoading.value = false;
+  }
+}
+
+async function handleExportErrorReportMd(): Promise<void> {
+  if (!props.projectId || !errorReportMarkdown.value || exportErrorReportLoading.value) {
+    return;
+  }
+  exportErrorReportLoading.value = true;
+  try {
+    const res = await window.neuromark.wenyan.exportErrorReportMarkdown(
+      props.projectId,
+      errorReportMarkdown.value,
+    );
+    if (res.canceled || !res.outputPath) return;
+    message.success('讲评课错因报告已导出。');
+    await window.neuromark.app.openPath(res.outputPath);
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '导出报告失败。');
+  } finally {
+    exportErrorReportLoading.value = false;
+  }
+}
+
+async function handleCopyErrorReport(): Promise<void> {
+  if (!errorReportMarkdown.value) return;
+  try {
+    await navigator.clipboard.writeText(errorReportMarkdown.value);
+    message.success('已复制 Markdown 报告到剪贴板。');
+  } catch {
+    message.error('复制失败，请手动选中复制。');
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('resize', resizeAllCharts);
   window.addEventListener('neuromark:appearance-changed', handleAppearanceChanged);
@@ -787,6 +868,24 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="analytics-hero-actions">
+          <n-button
+            type="primary"
+            secondary
+            :loading="errorReportLoading"
+            :disabled="!projectId || !hasGradedResults"
+            @click="handleGenerateErrorReport"
+          >
+            讲评课错因报告
+          </n-button>
+          <n-button
+            type="primary"
+            secondary
+            :loading="exportCardsLoading"
+            :disabled="!projectId || !hasGradedResults"
+            @click="handleExportDiagnosticCards"
+          >
+            学生诊断卡 (10生/A4)
+          </n-button>
           <n-button
             type="primary"
             secondary
@@ -1151,6 +1250,58 @@ onBeforeUnmount(() => {
         </div>
       </template>
     </n-modal>
+
+    <n-modal
+      v-model:show="errorReportModalVisible"
+      preset="card"
+      title="讲评课错因聚类报告"
+      :bordered="false"
+      style="width: min(860px, 92vw)"
+    >
+      <div v-if="errorReportLoading" class="analytics-report-loading">
+        正在汇总全班得分点与匿名作答样本，生成讲评课错因分析报告…
+      </div>
+      <div v-else-if="errorReportMarkdown" class="analytics-report-body">
+        <div v-if="errorReportMeta" class="analytics-report-meta">
+          <n-tag size="small" :bordered="false" type="info">
+            样本 {{ errorReportMeta.studentCount }} 份
+          </n-tag>
+          <n-tag size="small" :bordered="false">
+            主观题 {{ errorReportMeta.subjectiveQuestionCount }} 道
+          </n-tag>
+          <n-tag
+            v-if="errorReportMeta.objectiveQuestionCount > 0"
+            size="small"
+            :bordered="false"
+          >
+            客观题 {{ errorReportMeta.objectiveQuestionCount }} 道
+          </n-tag>
+        </div>
+        <div class="analytics-report-md">
+          <MarkdownRenderer :source="errorReportMarkdown" />
+        </div>
+      </div>
+      <template #footer>
+        <div class="analytics-modal-footer">
+          <n-button @click="errorReportModalVisible = false">关闭</n-button>
+          <n-button
+            secondary
+            :disabled="errorReportLoading || !errorReportMarkdown"
+            @click="handleCopyErrorReport"
+          >
+            复制全文
+          </n-button>
+          <n-button
+            type="primary"
+            :loading="exportErrorReportLoading"
+            :disabled="errorReportLoading || !errorReportMarkdown"
+            @click="handleExportErrorReportMd"
+          >
+            导出 Markdown
+          </n-button>
+        </div>
+      </template>
+    </n-modal>
   </div>
 </template>
 
@@ -1184,8 +1335,35 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 8px;
+  gap: 8px;
+}
+
+.analytics-report-loading {
+  padding: 36px 12px;
+  text-align: center;
+  font-size: 13.5px;
+  color: #475569;
+}
+
+.analytics-report-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.analytics-report-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.analytics-report-md {
+  max-height: 62vh;
+  overflow: auto;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.08);
 }
 
 .analytics-main {

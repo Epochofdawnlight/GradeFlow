@@ -96,6 +96,9 @@ function estimateGroupPromptTokens({ targets, materials, joint, regions }) {
     tokens += estimatePromptTextTokens(q.standard || '');
     tokens += estimatePromptTextTokens(renderRubricTextForEstimate(q));
     if (q.pointPlan) tokens += estimatePromptTextTokens(JSON.stringify(q.pointPlan));
+    if (Array.isArray(q.anchors) && q.anchors.length) {
+      tokens += estimatePromptTextTokens(JSON.stringify(q.anchors));
+    }
     tokens += 60;
     if (!joint) tokens += estimatePromptTextTokens(t.answer || '');
     else tokens += 12;

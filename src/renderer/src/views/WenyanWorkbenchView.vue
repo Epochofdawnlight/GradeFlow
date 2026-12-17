@@ -6398,6 +6398,7 @@ onBeforeUnmount(() => {
               :omr-results="wenyan.state?.omrResults ?? []"
               :regions="wenyan.state?.regions ?? []"
               :omr-blocks="wenyan.state?.omr?.regions ?? []"
+              :config-questions="configDraft.questions"
               :ai-question-ids="aiQuestionIds"
               :expect-objective="expectObjectiveQuestions"
               :expect-subjective="expectSubjectiveQuestions"

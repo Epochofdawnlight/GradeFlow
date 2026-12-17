@@ -213,6 +213,14 @@ const api: NeuromarkApi = {
       ipcRenderer.invoke('wenyan:locate-omr-boxes', projectId, input),
     reviewOmrAnswer: (projectId, input) =>
       ipcRenderer.invoke('wenyan:review-omr-answer', projectId, input),
+    reviewQuestionScore: (projectId, input) =>
+      ipcRenderer.invoke('wenyan:review-question-score', projectId, input),
+    generateErrorReport: (projectId) =>
+      ipcRenderer.invoke('wenyan:generate-error-report', projectId),
+    exportErrorReportMarkdown: (projectId, markdown) =>
+      ipcRenderer.invoke('wenyan:export-error-report-markdown', projectId, markdown),
+    exportDiagnosticCardsPdf: (projectId) =>
+      ipcRenderer.invoke('wenyan:export-diagnostic-cards-pdf', projectId),
     importRoster: (projectId, input) =>
       ipcRenderer.invoke('wenyan:import-roster', projectId, input),
     setRosterState: (projectId, input) =>

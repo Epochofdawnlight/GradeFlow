@@ -353,13 +353,21 @@ function buildAiGradingMessages({ items, globalNotes = '', materials = {}, subje
         '最多取 '+(q.pickLimit||'全部')+' 项，缺必答时上限 '+(q.requiredCap??q.points)+' 分。' : '');
     const mode = pictureOf(q);
     const ref = matRefOf(q);
+    const anchorList = Array.isArray(q.anchors) ? q.anchors.filter((a) => a && typeof a.answer === 'string') : [];
+    const anchorBlock = anchorList.length
+      ? '【教师标杆例卷校准（请严格对齐以下给分尺度）】\n' + anchorList.map((a, idx) => {
+          const notePart = a.note ? `；教师口径：${String(a.note).replace(/\s+/g, ' ').trim().slice(0, 180)}` : '';
+          return `例卷${idx + 1}（实得 ${a.score}/${a.maxScore ?? q.points} 分${notePart}）：${String(a.answer).replace(/\s+/g, ' ').trim().slice(0, 360)}`;
+        }).join('\n')
+      : '';
     return [
       `题号：${q.id}${q.label ? `（${q.label}）` : ''}`
         + (mode === 'figure' ? '（图形作答，见附图）' : mode === 'mixed' ? '（图文混合：文字已转录，图形见附图）' : ''),
       `   满分：${q.points} 分`,
       `   标准答案：${q.standard || '（未提供标准答案，仅按评分细则判定）'}`,
       ref ? `   题干 / 材料：见材料${ref}` : '',
-      rubricText ? indent(rubricText, '   ') : ''
+      rubricText ? indent(rubricText, '   ') : '',
+      anchorBlock ? indent(anchorBlock, '   ') : ''
     ].filter(Boolean).join('\n');
   });
 

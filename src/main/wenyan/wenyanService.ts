@@ -1,5 +1,7 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { dialog } from 'electron';
 import { nanoid } from 'nanoid';
 import sharp from 'sharp';
 import ExcelJS from 'exceljs';
@@ -96,6 +98,8 @@ import {
   isManualQuestion,
   planSheetOcrReuse,
 } from './ocrCache';
+import { generateErrorClusterReport } from './errorReport';
+import { exportDiagnosticCardsPdf as renderDiagnosticCardsPdf } from './diagnosticCards';
 import {
   generateReferenceAnswerFromImages,
   type GenerateReferenceAnswerInput,
@@ -480,6 +484,11 @@ interface TaskRunSetup {
     }
   >;
   globalVisionKey: string;
+  /** v0.5.0: 按归一化题号汇总的教师标杆例卷（每题最多 3 份，用于 Few-shot 校准）。 */
+  anchorsByNormQid: Record<
+    string,
+    Array<{ paperId: string; score: number; maxScore: number; answer: string; note: string }>
+  >;
   memoryPrefix: string;
 }
 
@@ -6729,6 +6738,7 @@ export class WenyanService {
       questionChannels,
       questionOcrChannels,
       globalVisionKey,
+      anchorsByNormQid: {},
       memoryPrefix: snapshot.memoryPrefix || '',
     };
   }
@@ -7619,6 +7629,58 @@ export class WenyanService {
       const project = await this.projects.getProjectById(row.projectId);
       const papers = await this.projects.listProjectPapers(row.projectId);
       setup = this.resolveTaskSetup(snapshot, project, papers, jobId);
+      if (setup.needsSubjective) {
+        const core = getWenyanCore() as unknown as WenyanCoreModules;
+        const existingResults = await this.projects.listResults(row.projectId);
+        const byNorm: TaskRunSetup['anchorsByNormQid'] = {};
+        let anchorTotal = 0;
+        for (const res of existingResults) {
+          const scores = res.finalResult?.questionScores ?? [];
+          for (const item of scores) {
+            if (!item.isAnchor) continue;
+            const nk = core.qid.normalizeQid(item.questionId);
+            if (!nk) continue;
+            const raw = this.readRawResult(row.projectId, res.paperId);
+            const rawMatch = (raw?.results ?? []).find(
+              (r) => core.qid.normalizeQid(r.qid) === nk,
+            );
+            const answer = String(
+              item.studentAnswer ?? rawMatch?.studentAnswer ?? '',
+            ).trim();
+            if (!answer) continue;
+            if (!byNorm[nk]) byNorm[nk] = [];
+            byNorm[nk].push({
+              paperId: res.paperId,
+              score: Number(item.score) || 0,
+              maxScore: Number(item.maxScore) || 0,
+              answer,
+              note: String(item.teacherNote || item.reasoning || '').trim(),
+            });
+          }
+        }
+        // 每题按分数从高到低排序，最多取 4 条留存（执行时排除本卷自身再取前 3 条），覆盖高低档位
+        for (const [nk, list] of Object.entries(byNorm)) {
+          list.sort((a, b) => b.score - a.score);
+          if (list.length > 4) {
+            const picked = [
+              list[0],
+              list[Math.floor(list.length / 2)],
+              list[list.length - 1],
+              list[1],
+            ];
+            byNorm[nk] = picked;
+          }
+          anchorTotal += Math.min(3, byNorm[nk].length);
+        }
+        setup.anchorsByNormQid = byNorm;
+        const qCount = Object.keys(byNorm).length;
+        if (qCount > 0) {
+          this.appendJobLog(
+            jobId,
+            `已注入 ${qCount} 道题的 ${anchorTotal} 份教师标杆例卷（Few-shot 尺度校准）`,
+          );
+        }
+      }
       this.reconcileMissingItems(jobId, snapshot, papers);
       await this.reconcileTaskArtifacts(jobId, snapshot, jobStartedAt);
     } catch (error) {
@@ -8128,7 +8190,15 @@ export class WenyanService {
       }
     }
 
-    const normalizedQuestions = normalizeQuestions(setup.config.questions);
+    const normalizedQuestions = normalizeQuestions(setup.config.questions).map((q) => {
+      const nk = core.qid.normalizeQid(String(q.id ?? ''));
+      const rawAnchors = setup.anchorsByNormQid[nk] ?? [];
+      const usableAnchors = rawAnchors
+        .filter((a) => a.paperId !== paper.id)
+        .slice(0, 3)
+        .map(({ score, maxScore, answer, note }) => ({ score, maxScore, answer, note }));
+      return usableAnchors.length ? { ...q, anchors: usableAnchors } : q;
+    });
     const hasAutoSubjectiveQuestions = normalizedQuestions.some(
       (q) => !isManualQuestion(q),
     );
@@ -8571,6 +8641,165 @@ export class WenyanService {
         });
       }
     }
+  }
+
+  /**
+   * v0.5.0 按题横向流水线复核：单题原子保存分数、备注与标杆标记。
+   * 仅更新该题并标记 edited=true，只有当整卷全部主观题均已复核时才写入整卷 reviewedAt，
+   * 防止横批一道题后把同卷其他未看的题目误标为已复核。
+   */
+  async reviewQuestionScore(
+    projectId: string,
+    input: {
+      paperId: string;
+      questionId: string;
+      score: number;
+      status?: string;
+      teacherNote?: string;
+      isAnchor?: boolean;
+    },
+  ): Promise<ResultRecord> {
+    const core = getWenyanCore() as unknown as WenyanCoreModules;
+    const current = await this.projects.getResult(projectId, input.paperId);
+    if (!current) {
+      throw new Error('未找到该答卷的评分结果，请先完成批阅或试阅。');
+    }
+    const base = current.finalResult ?? current.modelResult;
+    if (!base) {
+      throw new Error('该答卷缺少评分数据，无法保存单题复核。');
+    }
+    const targetNorm = core.qid.normalizeQid(input.questionId);
+    const nextFinal: FinalResult = JSON.parse(
+      JSON.stringify({
+        ...base,
+        manualTotalScore: current.finalResult?.manualTotalScore ?? null,
+      }),
+    );
+
+    let matched = false;
+    nextFinal.questionScores = (nextFinal.questionScores ?? []).map((item) => {
+      if (core.qid.normalizeQid(item.questionId) !== targetNorm) {
+        return item;
+      }
+      matched = true;
+      const maxScore = Number(item.maxScore) || 0;
+      const clamped = Math.min(
+        maxScore,
+        Math.max(0, Math.round(Number(input.score) * 100) / 100),
+      );
+      const nextItem: QuestionScore = {
+        ...item,
+        score: clamped,
+        edited: true,
+      };
+      if (input.status !== undefined) {
+        nextItem.status = input.status;
+      }
+      if (input.teacherNote !== undefined) {
+        nextItem.teacherNote = input.teacherNote;
+      }
+      if (input.isAnchor !== undefined) {
+        nextItem.isAnchor = input.isAnchor;
+      }
+      return nextItem;
+    });
+
+    if (!matched) {
+      throw new Error(`该答卷结果中未找到第 ${input.questionId} 题。`);
+    }
+
+    const total =
+      Math.round(
+        nextFinal.questionScores.reduce(
+          (sum, item) => sum + (Number(item.score) || 0),
+          0,
+        ) * 100,
+      ) / 100;
+    nextFinal.totalScore = total;
+    nextFinal.manualTotalScore = total;
+
+    const subjectiveRows = nextFinal.questionScores.filter(
+      (item) => !String(item.questionTitle ?? '').startsWith('机读第 '),
+    );
+    const allSubjectiveReviewed =
+      subjectiveRows.length > 0 &&
+      subjectiveRows.every(
+        (item) => Boolean(item.edited) || Boolean(String(item.teacherNote ?? '').trim()),
+      );
+
+    return this.projects.saveFinalResult(projectId, input.paperId, nextFinal, {
+      reviewed: allSubjectiveReviewed,
+    });
+  }
+
+  async generateErrorReport(projectId: string) {
+    if (!this.llmClient) {
+      throw new Error('模型客户端未初始化，无法生成错因聚类报告。');
+    }
+    const project = await this.projects.getProjectById(projectId);
+    const state = await this.getState(projectId);
+    const papers = await this.projects.listProjectPapers(projectId);
+    const results = await this.projects.listResults(projectId);
+    return generateErrorClusterReport({
+      llmClient: this.llmClient,
+      registry: this.registry,
+      projectName: project.name,
+      config: state.config,
+      papers,
+      results,
+      rawResults: state.results,
+    });
+  }
+
+  async exportErrorReportMarkdown(
+    projectId: string,
+    markdown: string,
+  ): Promise<{ outputPath: string; canceled?: boolean }> {
+    const project = await this.projects.getProjectById(projectId);
+    const defaultName = `${project.name || '考试'}-讲评课错因报告.md`.replace(
+      /[\\/:*?"<>|]/g,
+      '_',
+    );
+    const picked = await dialog.showSaveDialog({
+      title: '导出讲评课错因报告',
+      defaultPath: defaultName,
+      filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
+    });
+    if (picked.canceled || !picked.filePath) {
+      return { outputPath: '', canceled: true };
+    }
+    await fs.mkdir(path.dirname(picked.filePath), { recursive: true });
+    await fs.writeFile(picked.filePath, markdown, 'utf8');
+    return { outputPath: picked.filePath };
+  }
+
+  async exportDiagnosticCardsPdf(projectId: string): Promise<{
+    outputPath: string;
+    cardCount: number;
+    pageCount: number;
+    canceled?: boolean;
+  }> {
+    const project = await this.projects.getProjectById(projectId);
+    const papers = await this.projects.listProjectPapers(projectId);
+    const results = await this.projects.listResults(projectId);
+    const defaultName = `${project.name || '考试'}-学生诊断卡-10生一页A4.pdf`.replace(
+      /[\\/:*?"<>|]/g,
+      '_',
+    );
+    const picked = await dialog.showSaveDialog({
+      title: '导出学生诊断卡（10生一页 A4）',
+      defaultPath: defaultName,
+      filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
+    });
+    if (picked.canceled || !picked.filePath) {
+      return { outputPath: '', cardCount: 0, pageCount: 0, canceled: true };
+    }
+    return renderDiagnosticCardsPdf({
+      projectName: project.name,
+      papers,
+      results,
+      outputPath: picked.filePath,
+    });
   }
 
   shutdown(): void {

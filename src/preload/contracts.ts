@@ -134,6 +134,8 @@ export interface QuestionScore {
   teacherNote?: string;
   /** True when the answer/status/note was manually edited. */
   edited?: boolean;
+  /** v0.5.0: True when marked as a calibration anchor (标杆例卷) for this question. */
+  isAnchor?: boolean;
 }
 
 export interface QuestionRegion {
@@ -1864,6 +1866,40 @@ export interface NeuromarkApi {
       projectId: string,
       input: { paperId: string; qid: string; answer: string },
     ) => Promise<WenyanWorkbenchState>;
+    /** v0.5.0 按题横向流水线复核：单题原子保存分数、备注与标杆标记，不误标整卷已复核。 */
+    reviewQuestionScore: (
+      projectId: string,
+      input: {
+        paperId: string;
+        questionId: string;
+        score: number;
+        status?: string;
+        teacherNote?: string;
+        isAnchor?: boolean;
+      },
+    ) => Promise<ResultRecord>;
+    /** v0.5.0 讲评课错因聚类报告生成。 */
+    generateErrorReport: (projectId: string) => Promise<{
+      markdown: string;
+      generatedAt: string;
+      studentCount: number;
+      subjectiveQuestionCount: number;
+      objectiveQuestionCount: number;
+    }>;
+    /** v0.5.0 导出讲评课错因报告为 Markdown 文件。 */
+    exportErrorReportMarkdown: (
+      projectId: string,
+      markdown: string,
+    ) => Promise<{ outputPath: string; canceled?: boolean }>;
+    /** v0.5.0 导出 10 生一页 A4 省纸学生诊断卡 PDF。 */
+    exportDiagnosticCardsPdf: (
+      projectId: string,
+    ) => Promise<{
+      outputPath: string;
+      cardCount: number;
+      pageCount: number;
+      canceled?: boolean;
+    }>;
     /** 取消/放弃任务（任何可继续或运行中的任务）；已完成的答卷结果保留。 */
     cancelGrading: (
       projectId: string,
