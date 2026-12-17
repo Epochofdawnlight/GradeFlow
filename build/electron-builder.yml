@@ -1,0 +1,56 @@
+appId: cn.bit-helper.gradeflow
+productName: 阅流
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+asar: true
+asarUnpack:
+  - node_modules/sharp/**
+  - node_modules/@img/sharp-*/**
+  - node_modules/@img/sharp-libvips-*/**
+  - node_modules/@napi-rs/canvas*/**
+extraResources:
+  - from: build/native
+    to: native
+    filter:
+      - '**/*'
+  - from: src-native/scancpp/models
+    to: models
+    filter:
+      - '*.onnx'
+  - from: packages/wenyan-core
+    to: wenyan-core
+    filter:
+      - '**/*'
+  - from: vendor/align
+    to: align
+    filter:
+      - '**/*'
+  - from: build/icons/512x512.png
+    to: icon.png
+mac:
+  category: public.app-category.education
+  artifactName: 阅流-${version}-macos-${arch}.${ext}
+  target:
+    - dmg
+win:
+  artifactName: 阅流-${version}-windows-${arch}-setup.${ext}
+  icon: build/icons/512x512.png
+  target:
+    - nsis
+  # Keep electron-builder's own exe editing off (its winCodeSign extraction needs
+  # symlink privileges unavailable here); build/afterPack.cjs embeds the
+  # 阅流 (GradeFlow) icon / version info with rcedit instead.
+  signAndEditExecutable: false
+afterPack: build/afterPack.cjs
+nsis:
+  guid: "{A8E6D4C2-7B3F-4E1A-9C5D-2F8B6A1E3D7C}"
+  include: build/installer.nsh
+linux:
+  artifactName: 阅流-${version}-linux-${arch}.${ext}
+  target:
+    - AppImage
+    - deb
+  category: Education

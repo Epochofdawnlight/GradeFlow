@@ -1,0 +1,8 @@
+{
+  "name": "@neuromark/wenyan-core",
+  "version": "2.8.1",
+  "private": true,
+  "description": "文砚判 2.8.1 阅卷引擎内核（CommonJS，NeuroMark 桌面端内嵌）",
+  "type": "commonjs",
+  "main": "index.cjs"
+}
