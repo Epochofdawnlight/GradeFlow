@@ -112,11 +112,11 @@ const isTrial = computed(() => props.mode === 'trial');
 const REVIEW_LAYOUT_MODE_KEY = 'neuromark.review.layoutMode';
 function readLayoutMode(): 'paper' | 'question' {
   try {
-    return window.localStorage.getItem(REVIEW_LAYOUT_MODE_KEY) === 'question'
-      ? 'question'
-      : 'paper';
+    return window.localStorage.getItem(REVIEW_LAYOUT_MODE_KEY) === 'paper'
+      ? 'paper'
+      : 'question';
   } catch {
-    return 'paper';
+    return 'question';
   }
 }
 const reviewLayoutMode = ref<'paper' | 'question'>(
@@ -1334,21 +1334,21 @@ async function openExportedFile(): Promise<void> {
               type="button"
               role="tab"
               class="review-mode-btn"
-              :class="{ 'is-active': reviewLayoutMode === 'paper' }"
-              :aria-selected="reviewLayoutMode === 'paper'"
-              @click="reviewLayoutMode = 'paper'"
-            >
-              按卷复核
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="review-mode-btn"
               :class="{ 'is-active': reviewLayoutMode === 'question' }"
               :aria-selected="reviewLayoutMode === 'question'"
               @click="reviewLayoutMode = 'question'"
             >
               按题流水线
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="review-mode-btn"
+              :class="{ 'is-active': reviewLayoutMode === 'paper' }"
+              :aria-selected="reviewLayoutMode === 'paper'"
+              @click="reviewLayoutMode = 'paper'"
+            >
+              按卷复核
             </button>
           </div>
           <n-button
@@ -1892,19 +1892,22 @@ async function openExportedFile(): Promise<void> {
 }
 
 .review-panel {
-  /* 尺寸容器：内部按面板实际宽度自适应（窄面板收窄侧栏）；inline-size containment 同时
-     让面板的 min-content 不再由内容撑开，作为“40 份卷把 tab 撑到 10k”的兜底。 */
   container-type: inline-size;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
 /* ---- 顶部工具栏：标题/统计/操作 + 答卷下拉/上一份/下一份 ---- */
 .review-toolbar {
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1919,28 +1922,28 @@ async function openExportedFile(): Promise<void> {
 
 .review-mode-switch {
   display: inline-flex;
-  padding: 2px;
-  border-radius: 10px;
-  background: rgba(15, 23, 42, 0.06);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.1);
+  border: 1px solid rgba(var(--accent-rgb, 14, 122, 124), 0.25);
 }
 
 .review-mode-btn {
-  padding: 4px 11px;
+  padding: 5px 14px;
   border: none;
   border-radius: 8px;
   background: transparent;
-  color: #475569;
-  font-size: 12px;
+  color: #334155;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.14s ease;
 }
 
 .review-mode-btn.is-active {
-  background: #ffffff;
-  color: var(--accent-ink, #0f5661);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+  background: var(--accent, #0e7a7c);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(var(--accent-rgb, 14, 122, 124), 0.28);
 }
 
 .review-toolbar-top {
@@ -2104,22 +2107,21 @@ async function openExportedFile(): Promise<void> {
   white-space: nowrap;
 }
 
-/* ---- 主体：左原卷（约 56–60%+） + 右复核侧栏（可拖拽，默认 360 / 280–480） ---- */
+/* ---- 主体：左原卷（占满视口主角） + 右复核侧栏（独立滑动） ---- */
 .review-workspace {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
   display: grid;
-  /* 侧栏宽度由拖拽手柄维护（--review-side-w，默认 360），原卡吃掉剩余宽度；
-     另加 48% 上限：1467 下 48%≈499 > 480（默认 360 / 最大 480 均原卡更宽：665/360、545/480），
-     1052 等窄容器自动收窄（约 344/331），中等宽度拖到 480 也不会让侧栏反超原卡。 */
-  grid-template-columns: minmax(0, 1fr) min(var(--review-side-w, 360px), 48%);
-  gap: 14px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) min(var(--review-side-w, 380px), 46%);
+  gap: 12px;
+  align-items: stretch;
   width: 100%;
   min-width: 0;
   max-width: 100%;
+  overflow: hidden;
 }
 
-/* 面板较窄时（如 1052 CSS 且侧栏展开：内容区约 689px）侧栏同时受拖拽值与 48% 上限约束，
-   并保底 250px；保证“原卡宽 > 侧栏宽”仍然成立（默认 360 时约 344 / 331）。 */
 @container (max-width: 800px) {
   .review-workspace {
     grid-template-columns:
@@ -2128,29 +2130,32 @@ async function openExportedFile(): Promise<void> {
   }
 }
 
-/* 原卷固定在顶栏下方：向下滚动查看长评分列表时原卡始终可见。
-   Chromium 实测：sticky 的 top 相对滚动容器内容区顶部生效（.shell-content 还有
-   padding-top = --top-bar-safe-space + 24 的顶栏安全区），因此
-   top = 94 - safe-space → 实际固定位置 = 94 - safe + (safe + 24) = 118px（顶栏底边约 110px）。
-   依赖本文件顶部 :global(.n-tabs-pane-wrapper:has(.review-panel)) 解除祖先 overflow:hidden。 */
 .review-original-col {
-  position: sticky;
-  top: calc(94px - var(--top-bar-safe-space, 142px));
-  align-self: start;
+  position: static;
+  top: auto;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 0;
   min-width: 0;
   max-width: 100%;
   width: 100%;
+  overflow: hidden;
 }
 
 .review-side {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
   min-width: 0;
   max-width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
 }
 
 /* 第八轮：复核侧栏左缘拖拽手柄。绝对定位在 14px 列间隙内偏侧栏一侧（left:-7px，

@@ -761,9 +761,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .pipeline-review {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .pipeline-qbar {

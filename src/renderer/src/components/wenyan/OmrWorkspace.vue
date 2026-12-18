@@ -1799,6 +1799,7 @@ async function handleReviewSelect(item: ReviewQueueItem): Promise<void> {
     await nextTick();
     if (targetRow) {
       scrollReviewTargetToView(item.qid);
+      focusBlockForQid(item.qid);
     } else {
       errorText.value = `已切换到 ${item.studentName} 的答卷，但未找到第 ${item.qid} 题的结果。`;
     }
@@ -2505,6 +2506,40 @@ function displayAnswer(answer: string): string {
   return answer || '—';
 }
 
+function focusBlockForQid(qid: string): void {
+  const num = Number(qid);
+  const blocks = draft.value.regions;
+  if (!blocks.length) {
+    return;
+  }
+  let target = blocks[0];
+  let cursor = 1;
+  for (const block of blocks) {
+    const count = Math.max(1, Number(block.questionCount) || 1);
+    if (Number.isFinite(num) && num >= cursor && num < cursor + count) {
+      target = block;
+      break;
+    }
+    cursor += count;
+  }
+  if (!target) {
+    return;
+  }
+  if (typeof target.pageIndex === 'number' && target.pageIndex !== pageIndex.value) {
+    pageIndex.value = target.pageIndex;
+  }
+  void nextTick(() => {
+    setTimeout(() => {
+      canvasRef.value?.focusBlock({
+        x: target.x,
+        y: target.y,
+        width: target.width,
+        height: target.height,
+      });
+    }, 60);
+  });
+}
+
 function selectFixCard(qid: string): void {
   if (busy.value) {
     return;
@@ -2512,6 +2547,48 @@ function selectFixCard(qid: string): void {
   fixQid.value = qid;
   fixStatus.value = '';
   errorText.value = '';
+  focusBlockForQid(qid);
+}
+
+function stepFixQuestion(delta: -1 | 1): void {
+  const list = filteredRows.value.length ? filteredRows.value : resultRows.value;
+  if (!list.length) {
+    return;
+  }
+  const idx = list.findIndex((row) => row.qid === fixQid.value);
+  const nextIdx =
+    idx < 0
+      ? 0
+      : Math.max(0, Math.min(list.length - 1, idx + delta));
+  selectFixCard(list[nextIdx].qid);
+}
+
+function stepOmrPaper(delta: -1 | 1): void {
+  if (busy.value) {
+    return;
+  }
+  const list = papers.value;
+  if (!list.length) {
+    return;
+  }
+  const idx = list.findIndex((p) => p.id === selectedPaperId.value);
+  const nextIdx = idx < 0 ? 0 : idx + delta;
+  if (nextIdx < 0 || nextIdx >= list.length) {
+    return;
+  }
+  const keepQid = fixQid.value;
+  selectedPaperId.value = list[nextIdx].id;
+  pageIndex.value = 0;
+  fixStatus.value = '';
+  void nextTick(() => {
+    const rows = filteredRows.value.length ? filteredRows.value : resultRows.value;
+    if (rows.length) {
+      const target = (keepQid && rows.find((r) => r.qid === keepQid)?.qid) || rows[0].qid;
+      selectFixCard(target);
+    } else {
+      fixQid.value = null;
+    }
+  });
 }
 
 function isFixLetterActive(letter: string): boolean {
@@ -2699,9 +2776,10 @@ function handleWindowKeydown(event: KeyboardEvent): void {
     }
     return;
   }
-  // H：一键隐藏/恢复分区与采样框标注（输入框/弹窗内不触发）。
+  // H：一键隐藏/恢复分区与采样框标注（输入框/弹窗内、或当前题目含 H 选项时不触发）。
   if (
     (event.key === 'h' || event.key === 'H') &&
+    !(fixQid.value && fixOptionCount.value >= 8) &&
     !event.ctrlKey &&
     !event.metaKey &&
     !event.altKey &&
@@ -2712,6 +2790,63 @@ function handleWindowKeydown(event: KeyboardEvent): void {
   ) {
     event.preventDefault();
     toggleAllAnnotations();
+    return;
+  }
+
+  // 选择题极速复核快捷键（焦点不在输入框、且无弹窗时生效）：
+  // A-H 指定键值 | 0/Backspace/Delete 未作答 | Enter/Space 确认无误 | ←/→ 切题 | [/]/PageUp/PageDown 切卷
+  if (
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !isTypingTarget(event.target) &&
+    !addDialog.value &&
+    tuneIndex.value === null &&
+    resultRows.value.length > 0
+  ) {
+    const key = event.key;
+    if (key === 'ArrowLeft' || key === 'ArrowUp') {
+      event.preventDefault();
+      stepFixQuestion(-1);
+      return;
+    }
+    if (key === 'ArrowRight' || key === 'ArrowDown') {
+      event.preventDefault();
+      stepFixQuestion(1);
+      return;
+    }
+    if (key === '[' || key === 'PageUp') {
+      event.preventDefault();
+      stepOmrPaper(-1);
+      return;
+    }
+    if (key === ']' || key === 'PageDown') {
+      event.preventDefault();
+      stepOmrPaper(1);
+      return;
+    }
+    if (fixQid.value && !event.repeat) {
+      const upper = key.toUpperCase();
+      if (/^[A-H]$/.test(upper)) {
+        event.preventDefault();
+        handleFixLetter(upper);
+        return;
+      }
+      if (key === '0' || key === 'Backspace' || key === 'Delete') {
+        event.preventDefault();
+        handleFixClear();
+        return;
+      }
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault();
+        if (fixItem.value && !fixItem.value.manual) {
+          handleFixConfirm();
+        } else {
+          stepFixQuestion(1);
+        }
+        return;
+      }
+    }
   }
 }
 
@@ -3700,7 +3835,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div v-else class="omr-zone-fix-hint">
-              点选题卡改判：单选替换 / 多选切换 / 未作答。
+              点选题卡进入复核（自动放大选择题区）· 快捷键：A-H 改判 · 0 清空 · Enter 确认 · ←/→ 切题 · [/] 切卷
             </div>
             <div v-if="resultError" class="omr-zone-result-error" role="alert">
               {{ resultError }}
@@ -3850,12 +3985,12 @@ onBeforeUnmount(() => {
 <style scoped>
 /* 内嵌容器：不再 fixed/inset/z-index，融进工作台页签内部，整页自然纵向滚动 */
 .omr-zone {
-  --omr-zone-card-height: clamp(460px, calc(100vh - 210px), 820px);
+  --omr-zone-card-height: 100%;
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4428,11 +4563,12 @@ onBeforeUnmount(() => {
   display: grid;
   /* 左栏宽度由拖拽手柄维护（--omr-side-w，默认 260）；右侧原卡吃掉剩余宽度。 */
   grid-template-columns: var(--omr-side-w, 260px) minmax(0, 1fr);
-  grid-template-rows: auto;
-  align-items: start;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
   gap: 10px;
-  flex: 0 0 auto;
+  flex: 1 1 0;
   min-height: 0;
+  overflow: hidden;
   padding: 0;
 }
 
@@ -4455,8 +4591,8 @@ onBeforeUnmount(() => {
   gap: 7px;
   min-width: 0;
   min-height: 0;
-  /* 与画布列（页码/当前分区条 + 原卡视口）同高：左栏内部滚动，结果区紧随其下 */
-  max-height: calc(var(--omr-zone-card-height) + 32px);
+  height: 100%;
+  max-height: 100%;
   overflow-y: auto;
   padding-right: 2px;
   scrollbar-width: thin;
@@ -4729,6 +4865,10 @@ onBeforeUnmount(() => {
 .omr-zone-canvas-shell {
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .omr-zone-result {

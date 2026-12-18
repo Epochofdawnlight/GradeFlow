@@ -6,10 +6,12 @@
  * 位置记忆、批量扫描分卷导入与删除答卷、上下文 / 统计口径进入项目设置、评分细则副栏只留
  * 题目与细则、模型中心三页签（实时监控首位/默认）、关于本程序 / 检查更新 / 提交反馈。
  */
+import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { NButton } from 'naive-ui';
 
 const router = useRouter();
+const guideMode = ref<'beginner' | 'expert'>('beginner');
 
 interface FlowStep {
   index: number;
@@ -20,45 +22,54 @@ interface FlowStep {
 const flowSteps: FlowStep[] = [
   {
     index: 1,
-    title: '项目设置',
-    description: '项目名、并发、考试与学情、参考答案原文、材料映射、本项目统计口径',
+    title: '设置',
+    description: '项目名、并发、批阅模式（两步/单次）、参考答案原文、材料映射与本项目统计口径',
   },
   {
     index: 2,
-    title: '名册识别',
-    description: '导入名册；画身份区并识别关联',
+    title: '答卷',
+    description: '独立答卷管理页签：支持单图/PDF 或批量扫描自动分卷导入、搜索与批量删除',
   },
   {
     index: 3,
-    title: '选择题批阅',
-    description: '分区、采样、识别改判；需复核清单集中处理',
+    title: '名册',
+    description: '左右分栏：左侧直接框选身份区并一键识别，右侧可折叠名册栏聚焦核对异常项',
   },
   {
     index: 4,
-    title: '主观题框选',
-    description: '题号区 + 主观题区；可套用全部答卷',
+    title: '选择题',
+    description: '分区与机读改判；点选题卡自动放大选择题区，支持 A-H / Enter / ←→ / [] 极速快捷键复核',
   },
   {
     index: 5,
-    title: '评分细则',
-    description: '阅卷助手 + 题目与细则；讨论后自动改动并保存',
+    title: '主观题',
+    description: '三栏锁屏框选：题号区批量建题 + 主观题作答区画框，自动套用全部答卷',
   },
   {
     index: 6,
-    title: '抽样试阅',
-    description: '先抽几份试阅，讨论后再正式批阅',
+    title: '细则',
+    description: '左侧全权限阅卷助手 + 右侧题目与评分细则；支持按题单独指定模型或设为仅人工批改',
   },
   {
     index: 7,
-    title: '结果复核',
-    description: '原卷大图 + 主观题复核；客观题收进二级菜单',
+    title: '试阅',
+    description: '先抽几份试阅，左原卷大图 + 右独立滑动评分详情 + 助手讨论校准后再正式批阅',
   },
   {
     index: 8,
-    title: '统计与导出',
-    description: '本项目学情 + Excel / JSON',
+    title: '复核',
+    description: '默认按题横向流水线（可一键切换按卷复核），支持快捷键打分与 ★ 标杆例卷校准',
+  },
+  {
+    index: 9,
+    title: '统计',
+    description: '导出成绩 Excel、10 生一页 A4 学生诊断卡 PDF，或在阅卷助手生成个性化讲评课提纲',
   },
 ];
+
+function goAssistant(): void {
+  void router.push('/assistant');
+}
 
 function goProjects(): void {
   void router.push('/projects');
@@ -92,6 +103,90 @@ function goAbout(): void {
 
 <template>
   <div class="settings-workflow">
+    <!-- 顶部模式切换：小白模式 / 专家模式 ------------------------------------------ -->
+    <div class="guide-mode-bar glass-panel">
+      <div class="guide-mode-copy">
+        <strong>选择上手方式</strong>
+        <span>零基础推荐用「小白模式」，全程跟着 AI 阅卷助手对话推进；熟悉流程可切「专家模式」查阅完整参数与快捷键。</span>
+      </div>
+      <div class="guide-mode-switch" role="tablist" aria-label="流程说明模式">
+        <button
+          type="button"
+          role="tab"
+          class="guide-mode-btn"
+          :class="{ 'is-active': guideMode === 'beginner' }"
+          :aria-selected="guideMode === 'beginner'"
+          @click="guideMode = 'beginner'"
+        >
+          小白模式（推荐）
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="guide-mode-btn"
+          :class="{ 'is-active': guideMode === 'expert' }"
+          :aria-selected="guideMode === 'expert'"
+          @click="guideMode = 'expert'"
+        >
+          专家模式
+        </button>
+      </div>
+    </div>
+
+    <!-- 小白模式：极简 3 步直达 ---------------------------------------------------- -->
+    <template v-if="guideMode === 'beginner'">
+      <section class="glass-panel beginner-hero">
+        <div class="beginner-step-grid">
+          <div class="beginner-step-card">
+            <div class="beginner-step-badge">第 1 步</div>
+            <h3>到模型中心填好 API Key</h3>
+            <p>
+              阅流不内置模型账号。前往「模型中心 → 模型与预设」添加你的服务商与 API Key，并新建 1–2 个模型预设（复杂主观题用强模型，OCR/身份识别用轻量 Flash 即可）。
+            </p>
+            <div class="beginner-step-actions">
+              <n-button type="primary" size="small" @click="goModelSetup">
+                去配置 API →
+              </n-button>
+              <n-button size="small" secondary @click="goLocalOcr">
+                本地 OCR（可选）
+              </n-button>
+            </div>
+          </div>
+
+          <div class="beginner-step-card is-highlight">
+            <div class="beginner-step-badge">第 2 步</div>
+            <h3>打开「阅卷助手」，像聊天一样配完全部</h3>
+            <p>
+              在左侧菜单点击「阅卷助手」，选中（或新建）本次考试项目。直接把<strong>参考答案 Word/PDF、学生名册 Excel、扫描答卷</strong>拖进输入框，告诉助手“帮我建题配细则并准备阅卷”，它会自动读文件、建题目、设参数。
+            </p>
+            <div class="beginner-step-actions">
+              <n-button type="primary" size="small" @click="goAssistant">
+                打开阅卷助手 →
+              </n-button>
+              <n-button size="small" secondary @click="goProjects">
+                去新建项目
+              </n-button>
+            </div>
+          </div>
+
+          <div class="beginner-step-card">
+            <div class="beginner-step-badge">第 3 步</div>
+            <h3>跟着助手给的直达链接，完成人工框选与复核</h3>
+            <p>
+              涉及必须人工把关的环节（画身份区/主观题区、核对选择题、按题流水线复核），助手会在对话里直接发给你<strong>蓝色跳转按钮</strong>，点一下直达对应页面；批完后也能直接让助手生成讲评课提纲或导出 10 生一页诊断卡 PDF。
+            </p>
+            <div class="beginner-step-actions">
+              <n-button size="small" secondary @click="guideMode = 'expert'">
+                查看完整 9 步专家说明 →
+              </n-button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </template>
+
+    <!-- 专家模式：完整前置说明 + 9 步工作台 + 进阶技巧 ------------------------------- -->
+    <template v-else>
     <!-- 首位醒目前置：先配置 API -------------------------------------------------- -->
     <section
       class="glass-panel workflow-prereq workflow-prereq--wide"
@@ -193,9 +288,9 @@ function goAbout(): void {
       <div class="section-head">
         <span class="section-mark" aria-hidden="true" />
         <div>
-          <h3 id="workflow-flow-title" class="card-title">推荐阅卷流程</h3>
+          <h3 id="workflow-flow-title" class="card-title">推荐阅卷流程（9 步顶栏直达）</h3>
           <p class="card-copy">
-            导入答卷后按 8 步推进，页签与步骤一一对应；上下文与统计口径都在「项目设置」。
+            工作台顶栏固定 9 个流程页签，从左到右推进；程序同时内置 <code>gradeflow</code> CLI，支持外部 Agent 直接调用。
           </p>
         </div>
       </div>
@@ -662,10 +757,133 @@ function goAbout(): void {
         <n-button secondary @click="goAbout">关于本程序</n-button>
       </div>
     </section>
+    </template>
   </div>
 </template>
 
 <style scoped>
+.guide-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 18px;
+  border-radius: 16px;
+}
+
+.guide-mode-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.guide-mode-copy strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.guide-mode-copy span {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.guide-mode-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.1);
+  border: 1px solid rgba(var(--accent-rgb, 14, 122, 124), 0.25);
+}
+
+.guide-mode-btn {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.guide-mode-btn.is-active {
+  background: var(--accent, #0e7a7c);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(var(--accent-rgb, 14, 122, 124), 0.26);
+}
+
+.beginner-hero {
+  padding: 18px;
+  border-radius: 18px;
+}
+
+.beginner-step-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.beginner-step-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 15px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.beginner-step-card.is-highlight {
+  border-color: rgba(var(--accent-rgb, 14, 122, 124), 0.35);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--accent-rgb, 14, 122, 124), 0.06),
+    rgba(255, 255, 255, 0.96)
+  );
+}
+
+.beginner-step-badge {
+  align-self: flex-start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.12);
+  color: var(--accent-ink, #0f5661);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.beginner-step-card h3 {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.beginner-step-card p {
+  margin: 0;
+  flex: 1 1 auto;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #475569;
+}
+
+.beginner-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+@media (max-width: 960px) {
+  .beginner-step-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .settings-workflow {
   display: grid;
   gap: 14px;

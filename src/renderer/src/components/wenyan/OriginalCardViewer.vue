@@ -1052,17 +1052,21 @@ defineExpose({ revealQid });
 <style scoped>
 .review-original {
   position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid rgba(15, 23, 42, 0.07);
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
 }
 
 .original-head {
@@ -1227,12 +1231,13 @@ defineExpose({ revealQid });
 
 .original-viewport {
   position: relative;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: clamp(420px, 58vh, 620px);
-  min-height: 420px;
+  height: 100%;
+  min-height: 220px;
   overflow: hidden;
   border: 1px solid rgba(15, 23, 42, 0.07);
   border-radius: 14px;

@@ -301,6 +301,40 @@ function zoomOut(): void {
   setZoom(zoom.value - ZOOM_STEP);
 }
 
+/** 自适应放大并居中聚焦到指定归一化矩形（用于选择题复核时突出选择题区）。 */
+function focusBlock(rect: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}): void {
+  const viewport = viewportRef.value;
+  if (!viewport || !imageLoaded.value) {
+    return;
+  }
+  measureBase();
+  const base = baseSize.value;
+  if (base.width <= 0 || base.height <= 0 || rect.width <= 0 || rect.height <= 0) {
+    return;
+  }
+  const boxWidth = viewport.clientWidth;
+  const boxHeight = viewport.clientHeight;
+  const scaleX = (boxWidth * 0.84) / Math.max(1, base.width * rect.width);
+  const scaleY = (boxHeight * 0.78) / Math.max(1, base.height * rect.height);
+  const targetZoom = clampZoom(Math.max(1.25, Math.min(scaleX, scaleY)));
+  const u = rect.x + rect.width / 2 - 0.5;
+  const v = rect.y + rect.height / 2 - 0.5;
+  zoom.value = targetZoom;
+  const clamped = clampPan(
+    -u * base.width * targetZoom,
+    -v * base.height * targetZoom,
+    targetZoom,
+  );
+  panX.value = Math.round(clamped.x);
+  panY.value = Math.round(clamped.y);
+  emitZoom();
+}
+
 function handleWheel(event: WheelEvent): void {
   if (
     props.disabled ||
@@ -633,7 +667,7 @@ onBeforeUnmount(() => {
   viewportObserver = null;
 });
 
-defineExpose({ zoomIn, zoomOut, resetView });
+defineExpose({ zoomIn, zoomOut, resetView, focusBlock });
 </script>
 
 <template>
@@ -795,6 +829,7 @@ defineExpose({ zoomIn, zoomOut, resetView });
   display: flex;
   flex-direction: column;
   gap: 6px;
+  height: 100%;
   min-width: 0;
   min-height: 0;
 }
@@ -881,8 +916,8 @@ defineExpose({ zoomIn, zoomOut, resetView });
   align-items: center;
   justify-content: center;
   /* 原卡视口高度：clamp(420px, 100vh - 340px, 680px)；图片在视口内 contain 适配 */
-  height: var(--omr-zone-card-height, 560px);
-  flex: 0 0 auto;
+  flex: 1 1 0;
+  height: 100%;
   min-height: 0;
   min-width: 0;
   overflow: hidden;

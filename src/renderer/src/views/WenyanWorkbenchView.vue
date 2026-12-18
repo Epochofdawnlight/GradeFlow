@@ -5749,122 +5749,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-show="activeTab === 'workspace'" class="tab-pane-scroll">
-          <div class="tab-content">
-            <section v-if="latestJob" class="job-card glass-panel">
-              <div class="job-head">
-                <div class="job-heading">
-                  <div class="job-title-row">
-                    <span class="job-title">
-                      {{ jobKindLabel(latestJob.kind) }}任务
-                    </span>
-                    <n-tag
-                      size="small"
-                      :type="jobStatusType(latestJob)"
-                      :bordered="false"
-                    >
-                      {{ jobStatusLabel(latestJob) }}
-                    </n-tag>
-                  </div>
-                  <div class="job-summary">{{ latestJob.summary }}</div>
-                  <div class="job-meta">
-                    <span>
-                      当前答卷：{{ latestJob.currentPaperLabel || '—' }}
-                    </span>
-                    <span>成功 {{ latestJob.completed }}</span>
-                    <span>失败 {{ latestJob.failed }}</span>
-                    <span>共 {{ latestJob.total }}</span>
-                    <span v-if="latestJob.pending">待续 {{ latestJob.pending }}</span>
-                  </div>
-                  <div v-if="isActiveJob(latestJob)" class="job-slots">
-                    活动槽位：{{ jobSlotsText(latestJob) }}
-                  </div>
-                </div>
-                <div class="job-actions">
-                  <template v-if="isActiveJob(latestJob)">
-                    <n-button
-                      class="job-pause-btn"
-                      size="small"
-                      secondary
-                      :loading="latestJob.status === 'pausing'"
-                      :disabled="
-                        taskDockBusy ||
-                        ['pausing', 'cancelling', 'resuming'].includes(
-                          latestJob.status,
-                        )
-                      "
-                      @click="handleTaskPause('now')"
-                    >
-                      暂停
-                    </n-button>
-                    <n-button
-                      class="job-pause-after-btn"
-                      size="small"
-                      secondary
-                      :disabled="
-                        taskDockBusy ||
-                        ['pausing', 'cancelling', 'resuming'].includes(
-                          latestJob.status,
-                        )
-                      "
-                      @click="handleTaskPause('after-current')"
-                    >
-                      完成当前份后暂停
-                    </n-button>
-                    <n-button
-                      class="job-cancel-btn"
-                      size="small"
-                      type="error"
-                      secondary
-                      :loading="latestJob.status === 'cancelling'"
-                      :disabled="taskDockBusy || latestJob.status === 'cancelling'"
-                      @click="handleCancelGrading"
-                    >
-                      {{ latestJob.kind === 'grading' ? '取消批阅' : '取消任务' }}
-                    </n-button>
-                  </template>
-                  <template v-else-if="isResumableJob(latestJob)">
-                    <n-button
-                      class="job-resume-btn"
-                      size="small"
-                      type="primary"
-                      :loading="resumeInfoLoading || taskActionBusy"
-                      :disabled="taskDockBusy"
-                      @click="handleTaskResumeClick()"
-                    >
-                      继续
-                    </n-button>
-                    <n-button
-                      class="job-cancel-btn"
-                      size="small"
-                      type="error"
-                      secondary
-                      :disabled="taskDockBusy"
-                      @click="handleCancelGrading"
-                    >
-                      放弃任务
-                    </n-button>
-                  </template>
-                </div>
-              </div>
-              <n-progress
-                type="line"
-                :percentage="Math.round((latestJob.progress ?? 0) * 100)"
-                :height="8"
-                :border-radius="6"
-              />
-              <div v-if="jobLogTail.length" class="job-logs">
-                <div class="job-logs-title">最近日志</div>
-                <div
-                  v-for="(line, index) in jobLogTail"
-                  :key="index"
-                  class="job-log-line"
-                >
-                  {{ line }}
-                </div>
-              </div>
-            </section>
-
+        <div v-show="activeTab === 'workspace'" class="tab-pane-locked">
+          <div class="tab-content workspace-tab-content">
             <div
               class="workspace-grid"
               :style="{
@@ -6370,7 +6256,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="activeTab === 'trial'" class="tab-pane-scroll">
+        <div v-if="activeTab === 'trial'" class="tab-pane-locked">
           <div class="tab-content trial-tab-content">
             <!-- 第七轮：即用即选——试阅判分模型（与顶栏「主判分」/ 开始批阅同步）。 -->
             <div class="pane-model-bar trial-model-bar">
@@ -6408,8 +6294,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="activeTab === 'results'" class="tab-pane-scroll">
-          <div class="tab-content">
+        <div v-if="activeTab === 'results'" class="tab-pane-locked">
+          <div class="tab-content results-tab-content">
             <ResultReviewPanel
               :project-id="wenyan.projectId"
               :project-name="currentProject?.name ?? ''"
@@ -6718,12 +6604,36 @@ onBeforeUnmount(() => {
 }
 
 .omr-tab-content,
-.rubric-tab-content {
+.workspace-tab-content,
+.rubric-tab-content,
+.trial-tab-content,
+.results-tab-content {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
   padding-top: 0;
+  gap: 8px;
   overflow: hidden;
+}
+
+.workspace-tab-content .workspace-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(170px, var(--paper-w, 196px)) minmax(0, 1fr) minmax(210px, var(--region-w, 240px));
+  gap: 10px;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.workspace-tab-content .paper-panel,
+.workspace-tab-content .canvas-panel,
+.workspace-tab-content .region-panel {
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 /* 名册识别左右分栏：左侧 65% 突出身份区框选画布，右侧 35% 可折叠名册核对 */
@@ -8359,22 +8269,11 @@ onBeforeUnmount(() => {
   color: #64748b;
 }
 
-/* 桌面 1200–1500px：右栏移到画布下方（右对齐），避免三栏挤压画布到不可用；
-   仍可通过手柄拖拽调宽（宽度 = --region-w），并保持右对齐。 */
-@media (max-width: 1500px) {
-  .workspace-grid {
-    grid-template-columns: var(--paper-w, 212px) minmax(0, 1fr);
-  }
-
-  .region-panel {
-    grid-column: 1 / -1;
-    justify-self: end;
-    width: var(--region-w, 268px);
-    max-width: 100%;
-  }
-
-  .region-list {
-    max-height: 200px;
+/* 保持三栏同屏锁定，仅在极窄窗口（<= 960px）才回落为单列 */
+@media (max-width: 960px) {
+  .workspace-tab-content .workspace-grid {
+    grid-template-columns: 1fr;
+    overflow-y: auto;
   }
 }
 
