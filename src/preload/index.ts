@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   DebugLogHandler,
   NeuromarkApi,
@@ -8,6 +8,13 @@ import type {
 
 const api: NeuromarkApi = {
   app: {
+    getPathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return '';
+      }
+    },
     getVersion: () => ipcRenderer.invoke('app:get-version'),
     getSettings: () => ipcRenderer.invoke('app:get-settings'),
     saveSettings: (input) => ipcRenderer.invoke('app:save-settings', input),
@@ -215,10 +222,6 @@ const api: NeuromarkApi = {
       ipcRenderer.invoke('wenyan:review-omr-answer', projectId, input),
     reviewQuestionScore: (projectId, input) =>
       ipcRenderer.invoke('wenyan:review-question-score', projectId, input),
-    generateErrorReport: (projectId) =>
-      ipcRenderer.invoke('wenyan:generate-error-report', projectId),
-    exportErrorReportMarkdown: (projectId, markdown) =>
-      ipcRenderer.invoke('wenyan:export-error-report-markdown', projectId, markdown),
     exportDiagnosticCardsPdf: (projectId) =>
       ipcRenderer.invoke('wenyan:export-diagnostic-cards-pdf', projectId),
     importRoster: (projectId, input) =>
@@ -299,6 +302,32 @@ const api: NeuromarkApi = {
       ipcRenderer.on('wenyan:local-ocr-progress', listener);
       return () => {
         ipcRenderer.removeListener('wenyan:local-ocr-progress', listener);
+      };
+    },
+  },
+  agent: {
+    listSessions: (projectId) =>
+      ipcRenderer.invoke('agent:list-sessions', projectId),
+    createSession: (projectId, title) =>
+      ipcRenderer.invoke('agent:create-session', projectId, title),
+    deleteSession: (sessionId) =>
+      ipcRenderer.invoke('agent:delete-session', sessionId),
+    listMessages: (sessionId) =>
+      ipcRenderer.invoke('agent:list-messages', sessionId),
+    send: (payload) => ipcRenderer.invoke('agent:send', payload),
+    abort: (sessionId) => ipcRenderer.invoke('agent:abort', sessionId),
+    resolveApproval: (payload) =>
+      ipcRenderer.invoke('agent:resolve-approval', payload),
+    getWorkflowStatus: (projectId) =>
+      ipcRenderer.invoke('agent:workflow-status', projectId),
+    listActions: () => ipcRenderer.invoke('agent:list-actions'),
+    onEvent: (handler) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: unknown) => {
+        handler(event as any);
+      };
+      ipcRenderer.on('agent:event', listener);
+      return () => {
+        ipcRenderer.removeListener('agent:event', listener);
       };
     },
   },

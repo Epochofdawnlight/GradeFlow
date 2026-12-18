@@ -1,9 +1,12 @@
 {
   "name": "gradeflow-client",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "阅流（GradeFlow）· AI 阅卷桌面端",
   "type": "module",
   "main": "dist-electron/main/index.js",
+  "bin": {
+    "gradeflow": "./scripts/gradeflow-cli.mjs"
+  },
   "scripts": {
     "build:native": "node ./scripts/build-native.mjs",
     "dev": "npm run build:native && node ./node_modules/electron-vite/bin/electron-vite.js dev -- --remote-debugging-port=9222",

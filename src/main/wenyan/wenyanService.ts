@@ -98,7 +98,6 @@ import {
   isManualQuestion,
   planSheetOcrReuse,
 } from './ocrCache';
-import { generateErrorClusterReport } from './errorReport';
 import { exportDiagnosticCardsPdf as renderDiagnosticCardsPdf } from './diagnosticCards';
 import {
   generateReferenceAnswerFromImages,
@@ -8732,48 +8731,10 @@ export class WenyanService {
     });
   }
 
-  async generateErrorReport(projectId: string) {
-    if (!this.llmClient) {
-      throw new Error('模型客户端未初始化，无法生成错因聚类报告。');
-    }
-    const project = await this.projects.getProjectById(projectId);
-    const state = await this.getState(projectId);
-    const papers = await this.projects.listProjectPapers(projectId);
-    const results = await this.projects.listResults(projectId);
-    return generateErrorClusterReport({
-      llmClient: this.llmClient,
-      registry: this.registry,
-      projectName: project.name,
-      config: state.config,
-      papers,
-      results,
-      rawResults: state.results,
-    });
-  }
-
-  async exportErrorReportMarkdown(
+  async exportDiagnosticCardsPdf(
     projectId: string,
-    markdown: string,
-  ): Promise<{ outputPath: string; canceled?: boolean }> {
-    const project = await this.projects.getProjectById(projectId);
-    const defaultName = `${project.name || '考试'}-讲评课错因报告.md`.replace(
-      /[\\/:*?"<>|]/g,
-      '_',
-    );
-    const picked = await dialog.showSaveDialog({
-      title: '导出讲评课错因报告',
-      defaultPath: defaultName,
-      filters: [{ name: 'Markdown 文档', extensions: ['md'] }],
-    });
-    if (picked.canceled || !picked.filePath) {
-      return { outputPath: '', canceled: true };
-    }
-    await fs.mkdir(path.dirname(picked.filePath), { recursive: true });
-    await fs.writeFile(picked.filePath, markdown, 'utf8');
-    return { outputPath: picked.filePath };
-  }
-
-  async exportDiagnosticCardsPdf(projectId: string): Promise<{
+    explicitOutputPath?: string,
+  ): Promise<{
     outputPath: string;
     cardCount: number;
     pageCount: number;
@@ -8782,23 +8743,27 @@ export class WenyanService {
     const project = await this.projects.getProjectById(projectId);
     const papers = await this.projects.listProjectPapers(projectId);
     const results = await this.projects.listResults(projectId);
-    const defaultName = `${project.name || '考试'}-学生诊断卡-10生一页A4.pdf`.replace(
-      /[\\/:*?"<>|]/g,
-      '_',
-    );
-    const picked = await dialog.showSaveDialog({
-      title: '导出学生诊断卡（10生一页 A4）',
-      defaultPath: defaultName,
-      filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
-    });
-    if (picked.canceled || !picked.filePath) {
-      return { outputPath: '', cardCount: 0, pageCount: 0, canceled: true };
+    let targetPath = String(explicitOutputPath ?? '').trim();
+    if (!targetPath) {
+      const defaultName = `${project.name || '考试'}-学生诊断卡-10生一页A4.pdf`.replace(
+        /[\\/:*?"<>|]/g,
+        '_',
+      );
+      const picked = await dialog.showSaveDialog({
+        title: '导出学生诊断卡（10生一页 A4）',
+        defaultPath: defaultName,
+        filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
+      });
+      if (picked.canceled || !picked.filePath) {
+        return { outputPath: '', cardCount: 0, pageCount: 0, canceled: true };
+      }
+      targetPath = picked.filePath;
     }
     return renderDiagnosticCardsPdf({
       projectName: project.name,
       papers,
       results,
-      outputPath: picked.filePath,
+      outputPath: targetPath,
     });
   }
 

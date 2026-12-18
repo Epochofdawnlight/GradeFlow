@@ -8,10 +8,14 @@ import {
   safeStorage,
 } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { registerIpcHandlers } from './ipc';
+import { registerAgentIpc } from './ipc/agent';
+import { GlobalAgentService } from './agent/globalAgentService';
+import { executeGradeflowAction } from './agent/gradeflowActions';
+import { LocalCliBridge } from './agent/localCliBridge';
 import { createMainWindow } from './windows/mainWindow';
 import { AppService } from './services/appService';
 import { LlmUsageService } from './services/llmUsageService';
@@ -38,6 +42,7 @@ import { WenyanService } from './wenyan/wenyanService';
 let mainWindow: BrowserWindow | null = null;
 let modelStatusService: StrataStatusService | null = null;
 let wenyanService: WenyanService | null = null;
+let cliBridge: LocalCliBridge | null = null;
 const ALLOWED_IMAGE_EXTENSIONS = new Set([
   '.png',
   '.jpg',
@@ -156,7 +161,7 @@ async function bootstrap(): Promise<void> {
   await projects.ensureSeedData();
   await wenyan.recoverInterruptedJobs();
 
-  registerIpcHandlers({
+  const services = {
     app: appService,
     projects,
     models,
@@ -167,7 +172,53 @@ async function bootstrap(): Promise<void> {
     runtimeLogs,
     wenyan,
     promptMemory,
-  });
+  };
+
+  // 无头 CLI 模式：不创建窗口，执行单条 Action 输出 JSON 到 stdout 后直接退出
+  const isHeadlessCli = process.argv.includes('--headless-cli');
+  if (isHeadlessCli) {
+    const argsFileFlag = process.argv.find((a) => a.startsWith('--args-file='));
+    try {
+      const payload = argsFileFlag
+        ? (JSON.parse(readFileSync(argsFileFlag.slice('--args-file='.length), 'utf8')) as {
+            action: string;
+            args?: Record<string, unknown>;
+            allowDestructive?: boolean;
+          })
+        : { action: '', args: {}, allowDestructive: false };
+      const result = await executeGradeflowAction(
+        services,
+        String(payload.action || ''),
+        payload.args ?? {},
+        { allowDestructive: Boolean(payload.allowDestructive) },
+      );
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+      app.exit(result.ok ? 0 : result.error?.code === 'APPROVAL_REQUIRED' ? 4 : 1);
+    } catch (error) {
+      process.stdout.write(
+        `${JSON.stringify({
+          ok: false,
+          error: {
+            code: 'HEADLESS_ERROR',
+            message: error instanceof Error ? error.message : String(error),
+          },
+        })}\n`,
+      );
+      app.exit(1);
+    }
+    return;
+  }
+
+  const agentService = new GlobalAgentService(services, registry, llmClient);
+  registerIpcHandlers(services);
+  registerAgentIpc(services, agentService);
+
+  cliBridge = new LocalCliBridge(
+    services,
+    app.getPath('userData'),
+    app.getVersion(),
+  );
+  await cliBridge.start().catch(() => undefined);
 
   mainWindow = await createMainWindow(resolveAppIconPath() ?? undefined);
   mainWindow.on('closed', () => {
@@ -223,6 +274,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  void cliBridge?.stop();
   modelStatusService?.stop();
   wenyanService?.shutdown();
   setWenyanTransport(null);

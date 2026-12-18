@@ -1616,6 +1616,7 @@ export type LocalOcrProgressHandler = (progress: LocalOcrDownloadProgress) => vo
 
 export interface NeuromarkApi {
   app: {
+    getPathForFile?: (file: File) => string;
     getVersion: () => Promise<string>;
     getSettings: () => Promise<AppSettings>;
     saveSettings: (input: AppSettingsInput) => Promise<AppSettings>;
@@ -1878,19 +1879,6 @@ export interface NeuromarkApi {
         isAnchor?: boolean;
       },
     ) => Promise<ResultRecord>;
-    /** v0.5.0 讲评课错因聚类报告生成。 */
-    generateErrorReport: (projectId: string) => Promise<{
-      markdown: string;
-      generatedAt: string;
-      studentCount: number;
-      subjectiveQuestionCount: number;
-      objectiveQuestionCount: number;
-    }>;
-    /** v0.5.0 导出讲评课错因报告为 Markdown 文件。 */
-    exportErrorReportMarkdown: (
-      projectId: string,
-      markdown: string,
-    ) => Promise<{ outputPath: string; canceled?: boolean }>;
     /** v0.5.0 导出 10 生一页 A4 省纸学生诊断卡 PDF。 */
     exportDiagnosticCardsPdf: (
       projectId: string,
@@ -1947,5 +1935,85 @@ export interface NeuromarkApi {
       status: LocalOcrStatus;
     }>;
     onLocalOcrProgress: (handler: LocalOcrProgressHandler) => () => void;
+  };
+  agent: {
+    listSessions: (projectId: string) => Promise<
+      Array<{
+        id: string;
+        projectId: string;
+        title: string;
+        createdAt: string;
+        updatedAt: string;
+      }>
+    >;
+    createSession: (
+      projectId: string,
+      title?: string,
+    ) => Promise<{
+      id: string;
+      projectId: string;
+      title: string;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+    deleteSession: (sessionId: string) => Promise<void>;
+    listMessages: (sessionId: string) => Promise<
+      Array<{
+        id: string;
+        sessionId: string;
+        role: 'user' | 'assistant';
+        content: string;
+        toolSteps: Array<{
+          id: string;
+          action: string;
+          riskLevel: 'read' | 'write' | 'destructive';
+          args: Record<string, unknown>;
+          status: 'running' | 'done' | 'error' | 'awaiting_approval' | 'rejected';
+          summary: string;
+          deepLinks?: Array<{ label: string; uri: string }>;
+        }>;
+        pendingApproval: {
+          id: string;
+          action: string;
+          args: Record<string, unknown>;
+          summary: string;
+          resolved?: 'approved' | 'rejected';
+        } | null;
+        attachments: Array<{ name: string; filePath?: string }>;
+        createdAt: string;
+      }>
+    >;
+    send: (payload: {
+      sessionId: string;
+      projectId: string;
+      content: string;
+      attachments?: Array<{
+        name: string;
+        filePath?: string;
+        mimeType?: string;
+        dataUrl?: string;
+        text?: string;
+      }>;
+    }) => Promise<unknown>;
+    abort: (sessionId: string) => Promise<void>;
+    resolveApproval: (payload: {
+      sessionId: string;
+      messageId: string;
+      approvalId: string;
+      approved: boolean;
+    }) => Promise<unknown>;
+    getWorkflowStatus: (projectId: string) => Promise<{
+      ok: boolean;
+      data?: Record<string, unknown>;
+      summary: string;
+    }>;
+    listActions: () => Promise<
+      Array<{
+        name: string;
+        description: string;
+        riskLevel: 'read' | 'write' | 'destructive';
+      }>
+    >;
+    onEvent: (handler: (event: any) => void) => () => void;
   };
 }

@@ -10,7 +10,7 @@
  * - 工作台/模型中心/全局设置的子页签通过 route.query.tab 表达，因此 fullPath 本身
  *   就携带了子页签；工作台选中答卷等更细的状态由各自组件另行持久化。
  */
-export type TopSection = 'projects' | 'models' | 'settings' | 'workflow';
+export type TopSection = 'projects' | 'models' | 'settings' | 'workflow' | 'assistant';
 
 const STORAGE_KEY = 'gradeflow.lastLocation.v1';
 
@@ -27,7 +27,7 @@ function readAll(): StoredLocations {
       return {};
     }
     const out: StoredLocations = {};
-    for (const section of ['projects', 'models', 'settings', 'workflow'] as const) {
+    for (const section of ['projects', 'models', 'settings', 'workflow', 'assistant'] as const) {
       const value = (parsed as Record<string, unknown>)[section];
       if (typeof value === 'string' && value.startsWith('/')) {
         out[section] = value;
@@ -64,6 +64,9 @@ export function sectionForPath(path: string): TopSection | null {
   }
   if (clean === '/workflow' || clean.startsWith('/workflow/')) {
     return 'workflow';
+  }
+  if (clean === '/assistant' || clean.startsWith('/assistant/')) {
+    return 'assistant';
   }
   return null;
 }

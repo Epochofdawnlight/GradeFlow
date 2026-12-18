@@ -429,17 +429,6 @@ export function registerWenyanIpc(services: ServiceBundle): void {
       reviewQuestionScoreSchema.parse(payload),
     ),
   );
-  ipcMain.handle('wenyan:generate-error-report', (_event, projectId) =>
-    services.wenyan.generateErrorReport(projectIdSchema.parse(projectId)),
-  );
-  ipcMain.handle(
-    'wenyan:export-error-report-markdown',
-    (_event, projectId, markdown) =>
-      services.wenyan.exportErrorReportMarkdown(
-        projectIdSchema.parse(projectId),
-        z.string().min(1).max(400000).parse(markdown),
-      ),
-  );
   ipcMain.handle('wenyan:export-diagnostic-cards-pdf', (_event, projectId) =>
     services.wenyan.exportDiagnosticCardsPdf(projectIdSchema.parse(projectId)),
   );

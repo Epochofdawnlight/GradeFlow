@@ -4,16 +4,6 @@ import type {
   WenyanExamConfig,
   WenyanRawResult,
 } from '@preload/contracts';
-import type { LlmClient } from '@main/llm/llmClient';
-import type { ModelRegistry } from '@main/llm/registry';
-
-export interface ErrorClusterReportResult {
-  markdown: string;
-  generatedAt: string;
-  studentCount: number;
-  subjectiveQuestionCount: number;
-  objectiveQuestionCount: number;
-}
 
 function isOmrTitle(title: string | undefined): boolean {
   return String(title ?? '').trim().startsWith('机读第 ');
@@ -175,51 +165,5 @@ export function buildErrorClusterContext(input: {
     studentCount: completed.length,
     subjectiveQuestionCount: subList.length,
     objectiveQuestionCount: omrList.length,
-  };
-}
-
-export async function generateErrorClusterReport(input: {
-  llmClient: LlmClient;
-  registry: ModelRegistry;
-  projectName: string;
-  config: WenyanExamConfig;
-  papers: PaperRecord[];
-  results: ResultRecord[];
-  rawResults: WenyanRawResult[];
-}): Promise<ErrorClusterReportResult> {
-  const ctx = buildErrorClusterContext(input);
-  if (ctx.studentCount === 0) {
-    throw new Error('当前项目还没有已完成的批阅结果，无法生成错因聚类报告。');
-  }
-
-  const systemPrompt = [
-    '你是一位经验丰富的中学教研员，负责把批阅后的真实学生作答数据整理成可直接用于课堂讲评的「错因聚类与讲评课报告」。',
-    '写作要求：',
-    '1. 严格基于提供的数据与学生作答样本，不得编造不存在的题号、数据或学生原话；',
-    '2. 语言直接、凝练、面向一线教师，去掉空泛套话；',
-    '3. 输出清晰的 Markdown，包含：',
-    '   - 一、整体学情速览（3–5 条核心数据结论，含客观题最易错题号）；',
-    '   - 二、主观题逐题错因聚类（每题归纳 2–4 类高频失分类型 + 匿名典型错例原句 + 对应纠偏话术 + 1 条匿名优秀范例亮点）；',
-    '   - 三、讲评课时间分配与突破建议（具体到优先讲哪几道题、怎么讲）。',
-  ].join('\n');
-
-  const snapshot = input.registry.resolveRole('rubric_assistant');
-  const response = await input.llmClient.complete(snapshot, {
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: ctx.promptText },
-    ],
-    temperature: 0.3,
-    maxTokens: 4096,
-    source: 'wenyan-rubric',
-    label: '讲评课错因聚类报告',
-  });
-
-  return {
-    markdown: String(response.content || '').trim(),
-    generatedAt: new Date().toISOString(),
-    studentCount: ctx.studentCount,
-    subjectiveQuestionCount: ctx.subjectiveQuestionCount,
-    objectiveQuestionCount: ctx.objectiveQuestionCount,
   };
 }

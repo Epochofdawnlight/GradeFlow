@@ -37,6 +37,11 @@ const router = createRouter({
       name: 'workflow-guide',
       component: () => import('@/views/WorkflowGuideView.vue'),
     },
+    {
+      path: '/assistant',
+      name: 'assistant',
+      component: () => import('@/views/AssistantWorkbenchView.vue'),
+    },
     // 旧书签 / 别名：统一落到顶层流程说明页。
     {
       path: '/settings/workflow',

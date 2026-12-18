@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import DOMPurify from 'dompurify';
 import katex from 'katex';
 import MarkdownIt from 'markdown-it';
@@ -7,6 +8,8 @@ import MarkdownIt from 'markdown-it';
 const props = defineProps<{
   source: string;
 }>();
+
+const router = useRouter();
 
 const markdown = new MarkdownIt({
   html: false,
@@ -111,10 +114,62 @@ function installKatexPlugin(md: MarkdownIt) {
 installKatexPlugin(markdown);
 
 const renderedHtml = computed(() =>
-  DOMPurify.sanitize(markdown.render(normalizeMarkdownMath(props.source || ''))),
+  DOMPurify.sanitize(markdown.render(normalizeMarkdownMath(props.source || '')), {
+    ALLOWED_URI_REGEXP:
+      /^(?:(?:https?|mailto|gradeflow):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
+  }),
 );
+
+function handleMarkdownClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement | null;
+  const anchor = target?.closest('a');
+  if (!anchor) return;
+  const href = anchor.getAttribute('href') || '';
+  if (!href.startsWith('gradeflow://')) return;
+  event.preventDefault();
+  try {
+    const parsed = new URL(href);
+    const host = parsed.hostname;
+    const pathname = parsed.pathname.replace(/^\/+/, '');
+    const routePath = pathname ? `/${host}/${pathname}` : `/${host}`;
+    const query: Record<string, string> = {};
+    parsed.searchParams.forEach((value, key) => {
+      query[key] = value;
+    });
+    void router.push({ path: routePath, query });
+  } catch {
+    // ignore malformed deep link
+  }
+}
 </script>
 
 <template>
-  <div class="markdown-preview markdown-body" v-html="renderedHtml" />
+  <div
+    class="markdown-preview markdown-body"
+    @click="handleMarkdownClick"
+    v-html="renderedHtml"
+  />
 </template>
+
+<style scoped>
+.markdown-preview :deep(a[href^="gradeflow://"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 4px 2px 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(14, 122, 124, 0.12));
+  border: 1px solid rgba(var(--accent-rgb, 14, 122, 124), 0.28);
+  color: var(--accent-ink, #0f5661);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.markdown-preview :deep(a[href^="gradeflow://"]:hover) {
+  background: var(--accent-bright, #0e7a7c);
+  color: #ffffff;
+}
+</style>

@@ -32,7 +32,7 @@ interface NavItem {
   icon: string;
 }
 
-// 第九轮：顶级菜单顺序固定为 流程说明 / 阅卷项目 / 模型中心 / 全局设置。
+// 顶级菜单顺序：流程说明 / 阅卷助手 / 阅卷项目 / 模型中心 / 全局设置。
 const navItems: NavItem[] = [
   {
     key: 'workflow',
@@ -40,6 +40,13 @@ const navItems: NavItem[] = [
     subtitle: '推荐阅卷流程与功能说明',
     path: '/workflow',
     icon: 'M7 4.5h7.6L18.5 8.4V19a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V6A1.5 1.5 0 0 1 7 4.5ZM14.4 4.7V8.6h3.9M8.7 11.4h6.6M8.7 14.5h6.6M8.7 17.6h4.2',
+  },
+  {
+    key: 'assistant',
+    label: '阅卷助手',
+    subtitle: '全权限 AI 阅卷工作台',
+    path: '/assistant',
+    icon: 'M12 3.5a8.5 8.5 0 0 1 7.6 12.3l1.1 3.7-3.7-1.1A8.5 8.5 0 1 1 12 3.5ZM9 11h6M9 14.2h4',
   },
   {
     key: 'projects',
@@ -87,6 +94,10 @@ const activeKey = computed(() => {
     return 'workflow';
   }
 
+  if (routeNames.includes('assistant') || route.path.startsWith('/assistant')) {
+    return 'assistant';
+  }
+
   return String(route.name ?? 'projects');
 });
 
@@ -101,6 +112,9 @@ const activeKey = computed(() => {
 function navTarget(item: NavItem): string {
   if (item.key === 'workflow') {
     return '/workflow';
+  }
+  if (item.key === 'assistant') {
+    return lastLocationFor('assistant', '/assistant');
   }
   if (item.key === 'projects') {
     if (sectionForPath(route.path) === 'projects') {
