@@ -454,6 +454,15 @@ function handleKeydown(event: KeyboardEvent): void {
   }
 }
 
+watch(
+  () => entries.value.length,
+  (len) => {
+    if (len === 0 && filter.value !== 'all' && props.papers.length > 0) {
+      filter.value = 'all';
+    }
+  },
+);
+
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown);
 });
@@ -508,6 +517,9 @@ onBeforeUnmount(() => {
         />
       </div>
       <div class="pipeline-toolbar-group">
+        <span class="pipeline-hotkeys-pill" title="键盘快捷键">
+          <kbd>0–9</kbd> 打分 · <kbd>Enter</kbd> 保存下一份 · <kbd>←/→</kbd> 切卷 · <kbd>Space</kbd> 整页
+        </span>
         <label class="pipeline-toggle">
           <n-switch v-model:value="instantClick" size="small" />
           <span>点选分值即保存跳转</span>
@@ -768,6 +780,30 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.pipeline-hotkeys-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.09);
+  border: 1px solid rgba(var(--accent-rgb, 14, 122, 124), 0.22);
+  color: var(--accent-ink, #0f5661);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pipeline-hotkeys-pill kbd {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .pipeline-qbar {

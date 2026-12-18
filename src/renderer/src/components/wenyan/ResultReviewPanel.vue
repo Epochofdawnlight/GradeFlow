@@ -1440,8 +1440,8 @@ async function openExportedFile(): Promise<void> {
     />
 
     <template v-else>
-    <!-- 第七轮：主观题需复核清单（默认折叠；摘要计数 + 前几项预览常驻，点开可跳转） -->
-    <div v-if="showReviewQueue" class="review-queue-wrap">
+    <!-- 主观题需复核清单：有待复核项时折叠显示，全部已复核后自动隐藏，把空间全部让给答卷 -->
+    <div v-if="showReviewQueue && reviewItems.length > 0" class="review-queue-wrap">
       <ReviewQueue
         :items="reviewItems"
         title="主观题需复核"

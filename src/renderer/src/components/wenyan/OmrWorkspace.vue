@@ -2551,6 +2551,33 @@ function selectFixCard(qid: string): void {
 }
 
 function stepFixQuestion(delta: -1 | 1): void {
+  // 有待复核题目时，左右键只在待复核题目间跳转（自动跳过无需复核的题，支持跨卷衔接）
+  const queue = reviewItems.value;
+  if (queue.length > 0) {
+    const curPaper = selectedPaperId.value;
+    const curQid = fixQid.value;
+    const idx = queue.findIndex(
+      (item) => item.paperId === curPaper && item.qid === curQid,
+    );
+    let nextIdx: number;
+    if (idx < 0) {
+      // 当前不在待复核题上：右键跳第一道待复核，左键跳最后一道待复核
+      nextIdx = delta > 0 ? 0 : queue.length - 1;
+    } else {
+      nextIdx = (idx + delta + queue.length) % queue.length;
+    }
+    const target = queue[nextIdx];
+    if (target) {
+      if (target.paperId === curPaper) {
+        selectFixCard(target.qid);
+      } else {
+        void handleReviewSelect(target);
+      }
+    }
+    return;
+  }
+
+  // 全部已复核时，左右键在当前卷全部题卡间自由切换浏览
   const list = filteredRows.value.length ? filteredRows.value : resultRows.value;
   if (!list.length) {
     return;
@@ -2883,6 +2910,15 @@ watch(
       )
     ) {
       errorText.value = '';
+    }
+  },
+);
+
+watch(
+  () => filteredRows.value.length,
+  (len) => {
+    if (len === 0 && filter.value === 'attention' && resultRows.value.length > 0) {
+      filter.value = 'all';
     }
   },
 );
@@ -3270,8 +3306,8 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else>
-        <!-- 跨答卷需复核总览：默认折叠为单行摘要，避免把答题卡画布挤出首屏 -->
-        <div class="omr-zone-review">
+        <!-- 跨答卷需复核总览：有待复核项时折叠显示单行摘要，全部已复核后自动隐藏不占空间 -->
+        <div v-if="reviewItems.length > 0" class="omr-zone-review">
           <ReviewQueue
             :items="reviewItems"
             title="选择题需复核"
@@ -3696,6 +3732,13 @@ onBeforeUnmount(() => {
               <template v-if="summary.manual">
                 · 人工改判 {{ summary.manual }}
               </template>
+            </div>
+            <div
+              v-if="resultRows.length"
+              class="omr-zone-hotkeys"
+              aria-label="快捷键提示"
+            >
+              <kbd>A–H</kbd> 改判 · <kbd>Enter</kbd> 确认 · <kbd>0</kbd> 清空 · <kbd>←/→</kbd> 切待复核题 · <kbd>[/]</kbd> 切卷
             </div>
             <div
               v-if="resultRows.length"
@@ -4869,6 +4912,30 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.omr-zone-hotkeys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.09);
+  border: 1px solid rgba(var(--accent-rgb, 14, 122, 124), 0.22);
+  color: var(--accent-ink, #0f5661);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.omr-zone-hotkeys kbd {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
 }
 
 .omr-zone-result {

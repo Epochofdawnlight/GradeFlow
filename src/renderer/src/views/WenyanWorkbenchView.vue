@@ -5032,30 +5032,6 @@ onBeforeUnmount(() => {
               class="identity-workspace glass-panel roster-identity-main"
               aria-label="身份区框选与识别"
             >
-              <div class="identity-workspace-head">
-                <div class="identity-workspace-heading">
-                  <div class="identity-workspace-eyebrow">名册识别 · 身份区</div>
-                  <div class="identity-workspace-title">
-                    框选身份区并读取学生身份
-                  </div>
-                  <div class="identity-workspace-sub">
-                    框选姓名 / 学号 / 班级区域，画完自动读取并匹配名册；开启“自动应用到全部答卷”后其余答卷共用同一身份区。
-                  </div>
-                </div>
-                <div class="identity-workspace-stats">
-                  <span class="identity-stat">
-                    身份区覆盖
-                    <strong>{{ regionCoverage.identityCovered }}</strong> /
-                    {{ regionCoverage.total }} 份
-                  </span>
-                  <span class="identity-stat">
-                    已识别
-                    <strong>{{ identityDoneCount }}</strong> /
-                    {{ identityPaperCount }} 份
-                  </span>
-                </div>
-              </div>
-
               <div class="identity-toolbar">
                 <div class="identity-toolbar-left">
                   <span class="toolbar-label">当前答卷</span>
@@ -6655,9 +6631,39 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow-y: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.roster-identity-main .identity-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.roster-identity-main .identity-canvas {
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.roster-identity-main .identity-canvas :deep(.region-canvas-stage),
+.roster-identity-main .identity-canvas :deep(.canvas-stage),
+.roster-identity-main .identity-canvas :deep(.canvas-frame) {
+  max-height: 100%;
+}
+
+.roster-identity-main .identity-side {
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
 }
 
 .roster-side-dock {

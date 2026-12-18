@@ -46,6 +46,12 @@ win:
   signAndEditExecutable: false
 afterPack: build/afterPack.cjs
 nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 阅流
   guid: "{A8E6D4C2-7B3F-4E1A-9C5D-2F8B6A1E3D7C}"
   include: build/installer.nsh
 linux:
