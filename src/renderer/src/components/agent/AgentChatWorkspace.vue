@@ -535,10 +535,11 @@ function stepIcon(status: ToolStepView['status']): string {
   position: relative;
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   height: 100%;
-  min-height: 420px;
+  min-height: 0;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.88);
   border: 1px solid rgba(15, 23, 42, 0.08);
   overflow: hidden;
 }
@@ -559,8 +560,10 @@ function stepIcon(status: ToolStepView['status']): string {
 }
 
 .agent-messages {
-  flex: 1;
-  overflow: auto;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px;
   display: flex;
   flex-direction: column;

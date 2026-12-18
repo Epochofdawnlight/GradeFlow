@@ -42,7 +42,14 @@ const router = useRouter();
 // 缺省 / 未知 tab 一律回退实时监控。
 type ModelsTab = 'monitor' | 'models' | 'local-ocr' | 'usage';
 const MODELS_TABS: ModelsTab[] = ['monitor', 'models', 'local-ocr', 'usage'];
+const MODELS_TAB_ITEMS: Array<{ key: ModelsTab; label: string }> = [
+  { key: 'monitor', label: '实时监控' },
+  { key: 'models', label: '模型与预设' },
+  { key: 'local-ocr', label: '本地 OCR' },
+  { key: 'usage', label: '用量与费用' },
+];
 const DEFAULT_MODELS_TAB: ModelsTab = 'monitor';
+const topBarMounted = ref(false);
 
 function rawTabValue(value: unknown): string {
   const raw = Array.isArray(value) ? value[0] : value;
@@ -225,34 +232,45 @@ function providerPricingSummary(pricing: ProviderView['pricing']): string {
   }
   return `费用估算：${pricing.currency} 已设价格`;
 }
+
+onMounted(() => {
+  topBarMounted.value = true;
+});
 </script>
 
 <template>
-  <div class="page-stack models-page">
-    <section class="hero-panel">
-      <div>
-        <div class="eyebrow">阅流 · 统一模型网关</div>
-        <h2 class="section-title">模型中心</h2>
-      </div>
+  <div class="models-page">
+    <Teleport v-if="topBarMounted" to="#top-bar-center">
+      <nav class="top-bar-nav" aria-label="模型中心导航">
+        <button
+          v-for="item in MODELS_TAB_ITEMS"
+          :key="item.key"
+          type="button"
+          class="top-bar-tab"
+          :class="{ 'is-active': activeTab === item.key }"
+          @click="activeTab = item.key"
+        >
+          {{ item.label }}
+        </button>
+      </nav>
+    </Teleport>
+
+    <Teleport v-if="topBarMounted" to="#top-bar-right">
       <n-button
         v-if="activeTab === 'models'"
+        size="small"
         type="primary"
-        secondary
         @click="openAddProvider"
       >
-        添加供应商
+        + 添加供应商
       </n-button>
-    </section>
+    </Teleport>
 
-    <!-- 第九轮：页签顺序为 实时监控 / 模型与预设 / 用量与费用；实时监控排在首位并默认打开。
-         display-directive="if" 保证仅激活时挂载、面板轮询只在用户打开实时监控后运行；
-         保留 .model-monitor 全部 hooks。 -->
-    <n-tabs v-model:value="activeTab" type="line" class="models-tabs" animated>
-      <n-tab-pane name="monitor" tab="实时监控" display-directive="if">
-        <ModelMonitorPanel />
-      </n-tab-pane>
+    <div v-if="activeTab === 'monitor'" class="page-scroll-body">
+      <ModelMonitorPanel />
+    </div>
 
-      <n-tab-pane name="models" tab="模型与预设">
+    <div v-else-if="activeTab === 'models'" class="models-tab-locked">
         <n-alert
           v-for="notice in modelsStore.snapshot?.notices ?? []"
           :key="notice.code + notice.message"
@@ -476,16 +494,15 @@ function providerPricingSummary(pricing: ProviderView['pricing']): string {
             </n-card>
           </div>
         </template>
-      </n-tab-pane>
+      </div>
 
-      <n-tab-pane name="local-ocr" tab="本地 OCR" display-directive="if">
+      <div v-else-if="activeTab === 'local-ocr'" class="page-scroll-body">
         <LocalPaddleOcrCard />
-      </n-tab-pane>
+      </div>
 
-      <n-tab-pane name="usage" tab="用量与费用" display-directive="if">
+      <div v-else-if="activeTab === 'usage'" class="page-scroll-body">
         <UsagePanel />
-      </n-tab-pane>
-    </n-tabs>
+      </div>
 
     <ProviderEditorModal
       v-model:show="providerModalShow"
@@ -503,6 +520,22 @@ function providerPricingSummary(pricing: ProviderView['pricing']): string {
 <style scoped>
 .models-page {
   --model-role-accent: var(--accent-bright);
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.models-tab-locked {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
 }
 
 .models-loading {
@@ -561,10 +594,30 @@ function providerPricingSummary(pricing: ProviderView['pricing']): string {
    第八轮：第一列宽度由拖拽手柄写入 --models-provider-w（默认 250 / 200–360）。 */
 .models-layout {
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
   display: grid;
   grid-template-columns: var(--models-provider-w, 250px) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
+  gap: 14px;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.provider-panel,
+.profiles-panel {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.provider-panel :deep(.n-card__content),
+.profiles-panel :deep(.n-card__content) {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* 拖拽手柄叠在两栏之间的 16px 间隙里；不占网格列，避免影响布局宽度。 */

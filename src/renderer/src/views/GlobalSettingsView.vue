@@ -30,6 +30,13 @@ const SETTINGS_TABS: SettingsTab[] = [
   'prompt',
   'about',
 ];
+const SETTINGS_TAB_ITEMS: Array<{ key: SettingsTab; label: string }> = [
+  { key: 'interface', label: '接口' },
+  { key: 'appearance', label: '外观' },
+  { key: 'prompt', label: '提示词' },
+  { key: 'about', label: '关于本程序' },
+];
+const topBarMounted = ref(false);
 
 const route = useRoute();
 const router = useRouter();
@@ -94,6 +101,7 @@ const pageError = computed(() =>
 const hasUnsavedPreview = computed(() => appSettingsStore.hasUnsavedPreview);
 
 onMounted(() => {
+  topBarMounted.value = true;
   if (!appSettingsStore.loaded && !appSettingsStore.loading) {
     void appSettingsStore.load();
   }
@@ -120,103 +128,94 @@ function openWorkflowGuide(): void {
 </script>
 
 <template>
-  <div class="page-stack global-settings-page">
-    <header class="glass-panel settings-hero">
-      <div class="hero-copy">
-        <div class="eyebrow settings-eyebrow">
-          <span class="eyebrow-dot" aria-hidden="true" />
-          阅流 · GradeFlow
-        </div>
-        <h2 class="settings-title">全局设置</h2>
-        <p class="settings-subtitle">
-          接口、外观、提示词与关于本程序仅保存在本机；模型与费用在模型中心维护。
-        </p>
-        <div v-if="hasUnsavedPreview" class="hero-preview-flag" role="status">
-          <span class="hero-preview-dot" aria-hidden="true" />
-          外观预览未保存
-        </div>
-      </div>
-      <div class="hero-actions">
-        <n-button size="small" secondary @click="goProjects">
-          返回项目
-        </n-button>
-        <n-button size="small" quaternary @click="openWorkflowGuide">
-          查看阅卷流程
-        </n-button>
-      </div>
-    </header>
+  <div class="global-settings-page">
+    <Teleport v-if="topBarMounted" to="#top-bar-center">
+      <nav class="top-bar-nav" aria-label="全局设置导航">
+        <button
+          v-for="item in SETTINGS_TAB_ITEMS"
+          :key="item.key"
+          type="button"
+          class="top-bar-tab"
+          :class="{ 'is-active': activeTab === item.key }"
+          @click="activeTab = item.key"
+        >
+          {{ item.label }}
+        </button>
+      </nav>
+    </Teleport>
 
-    <div
-      v-if="loading"
-      class="settings-skeleton"
-      role="status"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <div class="glass-panel skeleton-panel">
-        <span class="skeleton-bar skeleton-bar--lg" aria-hidden="true" />
-        <span class="skeleton-bar skeleton-bar--md" aria-hidden="true" />
-        <div class="skeleton-cards" aria-hidden="true">
-          <span class="skeleton-card" />
-          <span class="skeleton-card" />
-          <span class="skeleton-card" />
-        </div>
+    <Teleport v-if="topBarMounted" to="#top-bar-right">
+      <div v-if="hasUnsavedPreview" class="hero-preview-flag" role="status">
+        <span class="hero-preview-dot" aria-hidden="true" />
+        外观预览未保存
       </div>
-      <span class="sr-only">正在读取全局设置…</span>
-    </div>
+      <n-button size="small" secondary @click="goProjects">
+        返回项目
+      </n-button>
+    </Teleport>
 
-    <section
-      v-else-if="pageError"
-      class="glass-panel settings-error"
-      role="alert"
-    >
-      <div class="error-icon" aria-hidden="true">!</div>
-      <div class="error-copy">
-        <h3 class="error-title">读取全局设置失败</h3>
-        <p class="error-desc">
-          {{ pageError }} 当前使用默认外观；可重试或先返回项目。
-        </p>
-        <div class="error-actions">
-          <n-button
-            type="primary"
-            size="small"
-            :loading="appSettingsStore.loading"
-            @click="retryLoad"
-          >
-            重试
-          </n-button>
-        </div>
-      </div>
-    </section>
-
-    <template v-else-if="appSettingsStore.loaded">
-      <n-tabs
-        v-model:value="activeTab"
-        type="line"
-        animated
-        class="settings-tabs"
+    <div class="page-scroll-body">
+      <div
+        v-if="loading"
+        class="settings-skeleton"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
       >
-        <n-tab-pane name="interface" tab="接口" display-directive="if">
-          <InterfaceOverviewPanel />
-        </n-tab-pane>
-        <n-tab-pane name="appearance" tab="外观" display-directive="if">
-          <AppearanceSettingsPanel />
-        </n-tab-pane>
-        <n-tab-pane name="prompt" tab="提示词" display-directive="if">
-          <PromptMemoryPanel />
-        </n-tab-pane>
-        <n-tab-pane name="about" tab="关于本程序" display-directive="if">
-          <AboutPanel />
-        </n-tab-pane>
-      </n-tabs>
-    </template>
+        <div class="glass-panel skeleton-panel">
+          <span class="skeleton-bar skeleton-bar--lg" aria-hidden="true" />
+          <span class="skeleton-bar skeleton-bar--md" aria-hidden="true" />
+          <div class="skeleton-cards" aria-hidden="true">
+            <span class="skeleton-card" />
+            <span class="skeleton-card" />
+            <span class="skeleton-card" />
+          </div>
+        </div>
+        <span class="sr-only">正在读取全局设置…</span>
+      </div>
+
+      <section
+        v-else-if="pageError"
+        class="glass-panel settings-error"
+        role="alert"
+      >
+        <div class="error-icon" aria-hidden="true">!</div>
+        <div class="error-copy">
+          <h3 class="error-title">读取全局设置失败</h3>
+          <p class="error-desc">
+            {{ pageError }} 当前使用默认外观；可重试或先返回项目。
+          </p>
+          <div class="error-actions">
+            <n-button
+              type="primary"
+              size="small"
+              :loading="appSettingsStore.loading"
+              @click="retryLoad"
+            >
+              重试
+            </n-button>
+          </div>
+        </div>
+      </section>
+
+      <template v-else-if="appSettingsStore.loaded">
+        <InterfaceOverviewPanel v-if="activeTab === 'interface'" />
+        <AppearanceSettingsPanel v-else-if="activeTab === 'appearance'" />
+        <PromptMemoryPanel v-else-if="activeTab === 'prompt'" />
+        <AboutPanel v-else-if="activeTab === 'about'" />
+      </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .global-settings-page {
-  gap: 16px;
-  padding-bottom: 24px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   min-width: 0;
 }
 

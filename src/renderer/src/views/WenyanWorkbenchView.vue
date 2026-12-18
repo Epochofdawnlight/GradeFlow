@@ -46,6 +46,7 @@ import ExamConfigEditor from '@/components/wenyan/ExamConfigEditor.vue';
 import ImportEntitiesModal from '@/components/wenyan/ImportEntitiesModal.vue';
 import OmrGridTuneModal from '@/components/wenyan/OmrGridTuneModal.vue';
 import OmrWorkspace from '@/components/wenyan/OmrWorkspace.vue';
+import PaperManagementPanel from '@/components/wenyan/PaperManagementPanel.vue';
 import PaperManagerModal from '@/components/wenyan/PaperManagerModal.vue';
 import ProjectAnalyticsPanel from '@/components/wenyan/ProjectAnalyticsPanel.vue';
 import ProjectSettingsPanel from '@/components/wenyan/ProjectSettingsPanel.vue';
@@ -82,6 +83,7 @@ const wenyan = useWenyanStore();
 
 type WorkbenchTab =
   | 'settings'
+  | 'papers'
   | 'roster'
   | 'omr'
   | 'workspace'
@@ -89,9 +91,10 @@ type WorkbenchTab =
   | 'trial'
   | 'results'
   | 'analytics';
-/** 第九轮：页签与路由 `?tab=` 双向同步（合法值白名单；其它值忽略并回退默认）。 */
+/** 页签与路由 `?tab=` 双向同步（合法值白名单；其它值忽略并回退默认）。 */
 const WORKBENCH_TABS: readonly WorkbenchTab[] = [
   'settings',
+  'papers',
   'roster',
   'omr',
   'workspace',
@@ -100,6 +103,23 @@ const WORKBENCH_TABS: readonly WorkbenchTab[] = [
   'results',
   'analytics',
 ];
+const WORKBENCH_TAB_ITEMS: Array<{
+  key: WorkbenchTab;
+  label: string;
+  title: string;
+}> = [
+  { key: 'settings', label: '设置', title: '项目设置与考试上下文' },
+  { key: 'papers', label: '答卷', title: '导入与管理答卷' },
+  { key: 'roster', label: '名册', title: '名册识别与身份区框选' },
+  { key: 'omr', label: '选择题', title: '选择题批阅与复核' },
+  { key: 'workspace', label: '主观题', title: '主观题框选与题号识别' },
+  { key: 'config', label: '细则', title: '评分细则与阅卷助手' },
+  { key: 'trial', label: '试阅', title: '抽样试阅与校准' },
+  { key: 'results', label: '复核', title: '结果复核与标杆例卷' },
+  { key: 'analytics', label: '统计', title: '统计分析与导出' },
+];
+const topBarMounted = ref(false);
+const rosterSideCollapsed = ref(false);
 function parseWorkbenchTab(raw: unknown): WorkbenchTab | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   return typeof value === 'string' &&
@@ -4723,6 +4743,7 @@ onBeforeRouteLeave(async () => {
 });
 
 onMounted(async () => {
+  topBarMounted.value = true;
   await projectsStore.bootstrap();
   wenyan.subscribeJobs();
   try {
@@ -4756,112 +4777,76 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page-stack workbench-page">
-    <header class="workbench-header glass-panel">
-      <div class="workbench-heading">
-        <div class="eyebrow">阅流 · AI 阅卷</div>
-        <h2 class="workbench-title">智能阅卷工作台</h2>
+  <div class="workbench-page">
+    <Teleport v-if="topBarMounted" to="#top-bar-left">
+      <div class="top-project-bar">
+        <n-select
+          :value="wenyan.projectId || null"
+          :options="projectOptions"
+          :disabled="!projectsStore.projects.length || initializing"
+          size="small"
+          filterable
+          placeholder="选择项目"
+          style="width: 164px"
+          @update:value="handleProjectSelect"
+        />
+        <n-button
+          size="small"
+          quaternary
+          title="新建考试项目"
+          :disabled="creatingProject"
+          @click="showCreateModal = true"
+        >
+          +
+        </n-button>
       </div>
-      <div class="workbench-controls">
-        <div class="project-picker">
-          <span class="picker-label">考试项目</span>
-          <n-select
-            :value="wenyan.projectId || null"
-            :options="projectOptions"
-            :disabled="!projectsStore.projects.length || initializing"
-            filterable
-            placeholder="选择考试项目"
-            style="width: 240px"
-            @update:value="handleProjectSelect"
-          />
-        </div>
-        <div class="workbench-actions">
-          <n-button
-            size="small"
-            secondary
-            :disabled="creatingProject"
-            @click="showCreateModal = true"
+    </Teleport>
+
+    <Teleport v-if="topBarMounted" to="#top-bar-center">
+      <nav v-if="wenyan.projectId" class="top-bar-nav" aria-label="阅卷流程导航">
+        <button
+          v-for="item in WORKBENCH_TAB_ITEMS"
+          :key="item.key"
+          type="button"
+          class="top-bar-tab"
+          :class="{ 'is-active': activeTab === item.key }"
+          :title="item.title"
+          @click="activeTab = item.key"
+        >
+          <span>{{ item.label }}</span>
+          <span
+            v-if="item.key === 'papers'"
+            class="top-bar-tab-badge"
           >
-            新建考试
-          </n-button>
-          <n-button
-            size="small"
-            secondary
-            :loading="importing"
-            :disabled="!wenyan.projectId || importing"
-            @click="showImportModal = true"
-          >
-            导入答卷
-          </n-button>
-          <n-button
-            class="paper-manage-btn"
-            size="small"
-            secondary
-            :disabled="!wenyan.projectId"
-            @click="showPaperManager = true"
-          >
-            管理答卷
-          </n-button>
-          <n-button
-            size="small"
-            quaternary
-            :loading="refreshing"
-            :disabled="!wenyan.projectId"
-            @click="handleRefresh"
-          >
-            刷新
-          </n-button>
-          <!-- 第七轮：即用即选——判分模型紧挨“开始批阅”，与顶栏「主判分」同步。 -->
-          <ModelPicker
-            role="grader"
-            picker-key="workbench-grader"
-            label="判分模型"
-            :include-follow="false"
-          />
-          <!-- 第八轮：阅卷助手快捷入口（任意页签可用；点击切到评分细则页并聚焦输入框）。 -->
-          <n-button
-            class="assistant-launcher"
-            size="small"
-            secondary
-            type="primary"
-            :disabled="!wenyan.projectId"
-            title="打开阅卷助手：可改题目、评分细则、考试配置、材料映射、项目设置与机读设置，支持图片/文档"
-            @click="openAssistant"
-          >
-            <template #icon>
-              <svg
-                viewBox="0 0 24 24"
-                width="15"
-                height="15"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path
-                  d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v6A2.5 2.5 0 0 1 17 15H9.2l-3.6 3.4c-.5.5-1.1.1-1.1-.5V6.5Z"
-                />
-                <path d="M8 8.5h8M8 11.5h5" />
-              </svg>
-            </template>
-            阅卷助手
-          </n-button>
-          <n-button
-            class="start-grading-btn"
-            size="small"
-            type="primary"
-            :loading="wenyan.starting || resumeInfoLoading"
-            :disabled="!canStartGrading || taskActionBusy || resumeInfoLoading"
-            :title="startDisabledReason || undefined"
-            @click="handleStartGrading()"
-          >
-            {{ startGradingLabel }}
-          </n-button>
-        </div>
-      </div>
-    </header>
+            {{ papers.length }}
+          </span>
+        </button>
+      </nav>
+    </Teleport>
+
+    <Teleport v-if="topBarMounted" to="#top-bar-right">
+      <n-button
+        size="small"
+        quaternary
+        :loading="refreshing"
+        :disabled="!wenyan.projectId"
+        title="刷新当前项目数据"
+        @click="handleRefresh"
+      >
+        刷新
+      </n-button>
+      <n-button
+        class="start-grading-btn"
+        size="small"
+        type="primary"
+        :loading="wenyan.starting || resumeInfoLoading"
+        :disabled="!canStartGrading || taskActionBusy || resumeInfoLoading"
+        :title="startDisabledReason || undefined"
+        @click="handleStartGrading()"
+      >
+        {{ startGradingLabel }}
+      </n-button>
+    </Teleport>
 
     <n-alert
       v-if="recognizingAllIdentities"
@@ -4921,12 +4906,8 @@ onBeforeUnmount(() => {
           @regrade="handleTaskRegrade()"
           @cancel="handleTaskCancel()"
         />
-        <n-tabs
-          v-model:value="activeTab"
-          type="line"
-          class="workbench-tabs"
-        >
-        <n-tab-pane name="settings" tab="项目设置" display-directive="if">
+        <div class="workbench-stage">
+        <div v-if="activeTab === 'settings'" class="tab-pane-scroll">
           <div class="tab-content project-settings-tab">
             <ProjectSettingsPanel
               :project-id="wenyan.projectId"
@@ -5028,17 +5009,27 @@ onBeforeUnmount(() => {
               <AnalyticsSettingsPanel :project-id="wenyan.projectId" />
             </div>
           </div>
-        </n-tab-pane>
+        </div>
 
-        <n-tab-pane name="roster" tab="名册识别">
-          <div class="tab-content">
-            <RosterPanel
-              :project-id="wenyan.projectId"
-              @go-workspace="handleGoWorkspace"
-            />
-            <!-- 身份区框选与识别：从旧「框选与批阅」移到名册识别页，紧凑放在名册下方。 -->
+        <div v-if="activeTab === 'papers'" class="tab-pane-locked">
+          <PaperManagementPanel
+            :project-id="wenyan.projectId"
+            :papers="papers"
+            :importing="importing"
+            @open-import="showImportModal = true"
+            @deleted="handlePapersDeleted"
+            @go-roster="activeTab = 'roster'"
+          />
+        </div>
+
+        <div v-show="activeTab === 'roster'" class="tab-pane-locked">
+          <div
+            class="roster-split-layout"
+            :class="{ 'is-roster-collapsed': rosterSideCollapsed }"
+          >
+            <!-- 左主区（约 65%）：优先突出身份区框选与识别画布 -->
             <section
-              class="identity-workspace glass-panel"
+              class="identity-workspace glass-panel roster-identity-main"
               aria-label="身份区框选与识别"
             >
               <div class="identity-workspace-head">
@@ -5696,15 +5687,56 @@ onBeforeUnmount(() => {
               </div>
               <n-empty
                 v-else
-                description="还没有答卷：点击右上角“导入答卷”后，再在这里框选身份区。"
+                description="还没有答卷：请先前往「答卷」页签导入答卷，再在这里框选身份区。"
                 class="canvas-empty"
-              />
+              >
+                <template #extra>
+                  <n-button size="small" type="primary" @click="activeTab = 'papers'">
+                    前往导入答卷 →
+                  </n-button>
+                </template>
+              </n-empty>
             </section>
-          </div>
-        </n-tab-pane>
 
-        <!-- 选择题批阅：内嵌 OmrWorkspace（不再全屏 overlay / 不再有“返回工作台”） -->
-        <n-tab-pane name="omr" tab="选择题批阅" display-directive="if">
+            <!-- 右侧副栏（约 35%，可一键收起）：名册导入与对应关系核对 -->
+            <aside
+              v-show="!rosterSideCollapsed"
+              class="roster-side-dock"
+              aria-label="名册与对应关系"
+            >
+              <div class="roster-side-dock-head">
+                <span class="roster-side-dock-title">名册对应核对</span>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  @click="rosterSideCollapsed = true"
+                >
+                  收起 ▸
+                </n-button>
+              </div>
+              <div class="roster-side-dock-body">
+                <RosterPanel
+                  :project-id="wenyan.projectId"
+                  compact
+                  @go-workspace="handleGoWorkspace"
+                />
+              </div>
+            </aside>
+
+            <button
+              v-if="rosterSideCollapsed"
+              type="button"
+              class="roster-side-reopen"
+              aria-label="展开名册核对栏"
+              @click="rosterSideCollapsed = false"
+            >
+              <span>◂ 名册核对</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 选择题批阅：内嵌 OmrWorkspace -->
+        <div v-if="activeTab === 'omr'" class="tab-pane-locked">
           <div class="tab-content omr-tab-content">
             <!-- key 跟随项目/当前答卷：若在选择题批阅页删除/替换了当前答卷，重建内嵌面板以同步选中卷 -->
             <OmrWorkspace
@@ -5715,9 +5747,9 @@ onBeforeUnmount(() => {
               @updated="handleOmrZoneUpdated"
             />
           </div>
-        </n-tab-pane>
+        </div>
 
-        <n-tab-pane name="workspace" tab="主观题框选">
+        <div v-show="activeTab === 'workspace'" class="tab-pane-scroll">
           <div class="tab-content">
             <section v-if="latestJob" class="job-card glass-panel">
               <div class="job-head">
@@ -6192,21 +6224,10 @@ onBeforeUnmount(() => {
               </aside>
             </div>
           </div>
-        </n-tab-pane>
+        </div>
 
-        <n-tab-pane name="config" tab="评分细则">
+        <div v-show="activeTab === 'config'" class="tab-pane-locked">
           <div class="tab-content rubric-tab-content">
-            <!-- 第七轮：即用即选——阅卷助手 / AI 生成细则与参考答案共用此模型。 -->
-            <div class="pane-model-bar">
-              <ModelPicker
-                role="rubric_assistant"
-                picker-key="rubric"
-                label="阅卷助手模型"
-              />
-              <span class="pane-model-hint">
-                阅卷助手、AI 生成细则与参考答案共用此模型；选中即对下一次调用生效。
-              </span>
-            </div>
             <div
               class="rubric-workspace"
               :class="{ 'is-side-collapsed': rubricSideCollapsed }"
@@ -6347,9 +6368,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-        </n-tab-pane>
+        </div>
 
-        <n-tab-pane name="trial" tab="抽样试阅" display-directive="if">
+        <div v-if="activeTab === 'trial'" class="tab-pane-scroll">
           <div class="tab-content trial-tab-content">
             <!-- 第七轮：即用即选——试阅判分模型（与顶栏「主判分」/ 开始批阅同步）。 -->
             <div class="pane-model-bar trial-model-bar">
@@ -6385,9 +6406,9 @@ onBeforeUnmount(() => {
               @updated="handleTrialUpdated"
             />
           </div>
-        </n-tab-pane>
+        </div>
 
-        <n-tab-pane name="results" tab="结果复核" display-directive="if">
+        <div v-if="activeTab === 'results'" class="tab-pane-scroll">
           <div class="tab-content">
             <ResultReviewPanel
               :project-id="wenyan.projectId"
@@ -6406,9 +6427,9 @@ onBeforeUnmount(() => {
               @grade-only="handleGradeOnly"
             />
           </div>
-        </n-tab-pane>
+        </div>
 
-        <n-tab-pane name="analytics" tab="统计与导出" display-directive="if">
+        <div v-if="activeTab === 'analytics'" class="tab-pane-scroll">
           <div class="tab-content">
             <ProjectAnalyticsPanel
               :project-id="wenyan.projectId"
@@ -6417,9 +6438,9 @@ onBeforeUnmount(() => {
               @open-project-settings="activeTab = 'settings'"
             />
           </div>
-        </n-tab-pane>
+        </div>
 
-        </n-tabs>
+        </div>
       </div>
     </template>
 
@@ -6561,7 +6582,20 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .workbench-page {
-  padding-bottom: 28px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.top-project-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .workbench-header {
@@ -6646,10 +6680,127 @@ onBeforeUnmount(() => {
 /* 第十轮：任务坞 + 页签同处一个非 grid 容器——sticky 任务坞的包含块足够高，滚动时才能吸顶。 */
 .workbench-body {
   --task-dock-space: 0px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
+  overflow: hidden;
+}
+
+.workbench-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tab-pane-locked {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.tab-pane-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 2px 24px;
+}
+
+.omr-tab-content,
+.rubric-tab-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  padding-top: 0;
+  overflow: hidden;
+}
+
+/* 名册识别左右分栏：左侧 65% 突出身份区框选画布，右侧 35% 可折叠名册核对 */
+.roster-split-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.roster-split-layout.is-roster-collapsed {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.roster-identity-main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.roster-side-dock {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.roster-side-dock-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(248, 250, 252, 0.9);
+}
+
+.roster-side-dock-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.roster-side-dock-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.roster-side-reopen {
+  align-self: flex-start;
+  writing-mode: vertical-rl;
+  padding: 14px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.roster-side-reopen:hover {
+  border-color: var(--accent-bright, #0e7a7c);
+  color: var(--accent-ink, #0f5661);
 }
 
 .workbench-body.has-task-dock {
@@ -8457,13 +8608,15 @@ onBeforeUnmount(() => {
 /* 评分细则：阅卷助手主栏 + 评分细则副栏（可收起、可拖拽调宽）；副栏独立滚动，聊天固定高度内部滚动。 */
 .rubric-workspace {
   position: relative;
+  flex: 1 1 auto;
   display: grid;
-  /* 第八轮：副栏可拖拽调宽（默认 380；280–520）。窄窗口用 calc 兜底，保证聊天主栏 ≥300px。 */
+  /* 副栏可拖拽调宽（默认 380；280–520）。窄窗口用 calc 兜底，保证聊天主栏 ≥300px。 */
   grid-template-columns: minmax(0, 1fr) min(var(--rubric-side-w, 380px), calc(100% - 300px));
-  gap: 16px;
+  gap: 14px;
   align-items: stretch;
-  height: clamp(560px, calc(100vh - 360px), 820px);
+  height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .rubric-workspace.is-side-collapsed {

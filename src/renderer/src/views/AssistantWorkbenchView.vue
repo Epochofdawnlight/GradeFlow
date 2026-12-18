@@ -44,7 +44,7 @@ const workflowItems = computed(() => {
   const pid = selectedProjectId.value;
   return [
     { key: 'models', label: '模型配置', done: Boolean(s.modelsReady), path: '/models', query: { tab: 'models' } },
-    { key: 'papers', label: `答卷 (${c.papers ?? 0})`, done: Boolean(s.papersImported), path: `/workbench/${pid}`, query: { tab: 'settings' } },
+    { key: 'papers', label: `答卷 (${c.papers ?? 0})`, done: Boolean(s.papersImported), path: `/workbench/${pid}`, query: { tab: 'papers' } },
     { key: 'roster', label: '名册识别', done: Boolean(s.rosterReady), path: `/workbench/${pid}`, query: { tab: 'roster' } },
     { key: 'omr', label: '选择题', done: Boolean(s.omrConfigured), path: `/workbench/${pid}`, query: { tab: 'omr' } },
     { key: 'regions', label: '主观题框选', done: Boolean(s.regionsDrawn), path: `/workbench/${pid}`, query: { tab: 'workspace' } },
@@ -257,19 +257,22 @@ function jumpStep(item: { path: string; query: Record<string, string> }): void {
 
 <style scoped>
 .assistant-page {
+  flex: 1 1 auto;
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr);
-  gap: 14px;
-  height: calc(100vh - 96px);
-  min-height: 540px;
+  grid-template-columns: 264px minmax(0, 1fr);
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .assistant-rail {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px;
+  gap: 12px;
+  padding: 12px;
   border-radius: 16px;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -385,7 +388,11 @@ function jumpStep(item: { path: string; query: Record<string, string> }): void {
 
 .assistant-main {
   min-width: 0;
+  min-height: 0;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .assistant-project-gate {

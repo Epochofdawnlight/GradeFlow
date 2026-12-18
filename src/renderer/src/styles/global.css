@@ -2,17 +2,18 @@
   color-scheme: light;
   --bg-top: #eff6f7;
   --bg-bottom: #f7fafb;
-  --shell-gutter: 24px;
-  --top-bar-top: 40px;
-  --top-bar-safe-space: 142px;
-  --top-scroll-fade-height: 180px;
-  --top-scroll-fade-solid: 78px;
-  --sidebar-margin-top: 30px;
-  --sidebar-top-padding: 28px;
-  --sidebar-left: 20px;
-  --sidebar-width: 320px;
-  --sidebar-gap: 24px;
-  --sidebar-bottom-gap: 20px;
+  --shell-gutter: 14px;
+  --top-bar-top: 14px;
+  --top-bar-height: 52px;
+  --top-bar-safe-space: 78px;
+  --top-scroll-fade-height: 0px;
+  --top-scroll-fade-solid: 0px;
+  --sidebar-margin-top: 14px;
+  --sidebar-top-padding: 18px;
+  --sidebar-left: 14px;
+  --sidebar-width: 248px;
+  --sidebar-gap: 14px;
+  --sidebar-bottom-gap: 14px;
   --sidebar-footprint: calc(
     var(--sidebar-left) + var(--sidebar-width) + var(--sidebar-gap)
   );
@@ -61,8 +62,10 @@ body {
 }
 
 html.platform-macos {
-  --sidebar-margin-top: 40px;
-  --sidebar-top-padding: 18px;
+  --top-bar-top: 34px;
+  --top-bar-safe-space: 98px;
+  --sidebar-margin-top: 34px;
+  --sidebar-top-padding: 16px;
 }
 
 html.platform-macos
@@ -139,24 +142,40 @@ textarea {
 
 .shell-content {
   position: absolute;
-  inset: 0;
+  top: var(--top-bar-safe-space);
+  left: var(--sidebar-footprint);
+  right: var(--shell-gutter);
+  bottom: var(--shell-gutter);
   min-width: 0;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: calc(var(--top-bar-safe-space) + var(--shell-gutter))
-    var(--shell-gutter) 28px
-    calc(var(--sidebar-footprint) + var(--shell-gutter));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
 }
 
 .shell-content--scroll-locked {
-  overflow-y: hidden;
+  overflow: hidden;
   overscroll-behavior-y: none;
 }
 
 .shell-route-stage {
+  flex: 1 1 auto;
   min-width: 0;
-  min-height: 100%;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 通用单层滚动容器：供表单/看板/说明等文档型页面使用，避免嵌套双滚动条 */
+.page-scroll-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 2px 24px;
 }
 
 .shell-visualizer-stage {
@@ -470,20 +489,89 @@ html.nav-collapsed .nav-card-copy {
   top: var(--top-bar-top);
   left: calc(var(--sidebar-footprint));
   right: var(--shell-gutter);
+  height: var(--top-bar-height);
   margin: 0;
-  padding: 18px 22px;
+  padding: 0 14px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
+  gap: 12px;
   z-index: 10;
   isolation: isolate;
   overflow: visible;
   background: var(--top-bar-surface);
   border: 1px solid var(--top-bar-border);
-  border-radius: 24px;
-  box-shadow: var(--top-bar-shadow);
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(20, 56, 76, 0.05);
   -webkit-app-region: drag;
+}
+
+.top-bar-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-app-region: no-drag;
+}
+
+.top-bar-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.04);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.top-bar-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.top-bar-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.top-bar-tab:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.top-bar-tab.is-active {
+  color: var(--accent-ink, #0f5661);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+.top-bar-tab-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  line-height: 16px;
+  border-radius: 999px;
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.12);
+  color: var(--accent-ink, #0f5661);
 }
 
 .top-bar > * {

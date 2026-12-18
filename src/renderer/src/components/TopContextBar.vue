@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import GlobalModelSwitcher from '@/components/models/GlobalModelSwitcher.vue';
 import { useProjectsStore } from '@/stores/projects';
 import { useTokenVisualizerStore } from '@/stores/token-visualizer';
 
 const route = useRoute();
 const projectsStore = useProjectsStore();
 const visualizerStore = useTokenVisualizerStore();
+
+const isWorkbench = computed(() => route.name === 'workbench');
 
 const currentTitle = computed(() => {
   if (visualizerStore.enabled) {
@@ -27,6 +28,9 @@ const currentTitle = computed(() => {
     const project = projectsStore.projects.find((item) => item.id === projectId);
     return project?.name || '阅卷工作台';
   }
+  if (name === 'assistant') {
+    return '阅卷助手';
+  }
   if (name.startsWith('projects')) {
     return '阅卷项目';
   }
@@ -39,9 +43,6 @@ const currentTitle = computed(() => {
   if (name === 'workflow-guide') {
     return '流程说明';
   }
-  if (name === 'debug-panel') {
-    return '调试面板';
-  }
   return '阅流';
 });
 </script>
@@ -49,10 +50,24 @@ const currentTitle = computed(() => {
 <template>
   <header class="top-bar glass-panel">
     <div class="top-bar-heading">
-      <h1 class="top-title">{{ currentTitle }}</h1>
+      <div id="top-bar-left" class="top-bar-left-slot" />
+      <h1 v-if="!isWorkbench || visualizerStore.enabled" class="top-title">
+        {{ currentTitle }}
+      </h1>
     </div>
+
+    <div
+      v-show="!visualizerStore.enabled"
+      id="top-bar-center"
+      class="top-bar-center"
+    />
+
     <div class="top-bar-actions">
-      <GlobalModelSwitcher v-if="!visualizerStore.enabled" />
+      <div
+        v-show="!visualizerStore.enabled"
+        id="top-bar-right"
+        class="top-bar-right-slot"
+      />
       <button
         v-if="visualizerStore.enabled"
         type="button"
@@ -68,7 +83,34 @@ const currentTitle = computed(() => {
 
 <style scoped>
 .top-bar-heading {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+  max-width: 240px;
+}
+
+.top-bar-left-slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  -webkit-app-region: no-drag;
+}
+
+.top-bar-left-slot:empty {
+  display: none;
+}
+
+.top-bar-right-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+.top-bar-right-slot:empty {
+  display: none;
 }
 
 .top-title {
@@ -78,7 +120,7 @@ const currentTitle = computed(() => {
 }
 
 .visualizer-exit {
-  height: 34px;
+  height: 32px;
   padding: 0 14px;
   color: #0f172a;
   font-size: 13px;

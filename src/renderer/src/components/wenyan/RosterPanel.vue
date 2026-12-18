@@ -15,6 +15,7 @@ import { useWenyanStore } from '@/stores/wenyan';
 
 const props = defineProps<{
   projectId: string;
+  compact?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -30,6 +31,10 @@ const savingName = ref(false);
 const nameDraft = ref('');
 const choices = ref<Record<string, string>>({});
 const processedPreviewSignature = ref('');
+const showMatchedRows = ref(false);
+const showAbsentList = ref(false);
+const showRosterSettings = ref(false);
+const rowKeyword = ref('');
 
 const emptyRoster: WenyanRosterState = {
   rosters: [],
@@ -77,6 +82,27 @@ const ambiguousCount = computed(() => roster.value.preview?.ambiguous ?? 0);
 const absentCount = computed(
   () => roster.value.preview?.absent?.length ?? 0,
 );
+function isMatchedRow(row: (typeof previewRows.value)[number]): boolean {
+  return (
+    row.status === '已关联' ||
+    row.status.startsWith('学号匹配') ||
+    row.status.startsWith('姓名匹配')
+  );
+}
+const attentionRows = computed(() =>
+  previewRows.value.filter((row) => !isMatchedRow(row)),
+);
+const visibleRows = computed(() => {
+  const q = rowKeyword.value.trim().toLowerCase();
+  const base =
+    q || showMatchedRows.value ? previewRows.value : attentionRows.value;
+  if (!q) return base;
+  return base.filter((row) => {
+    const code = (row.paperCode || '').toLowerCase();
+    const cur = `${row.current.studentId || ''} ${row.current.studentName || ''} ${row.current.className || ''}`.toLowerCase();
+    return code.includes(q) || cur.includes(q);
+  });
+});
 
 function recommendedChoice(row: (typeof previewRows.value)[number]): string {
   const ids = new Set(roster.value.students.map((student) => student.studentId));
@@ -331,21 +357,22 @@ function absentLabel(student: WenyanRosterStudent): string {
 </script>
 
 <template>
-  <div class="roster-panel">
+  <div class="roster-panel" :class="{ 'is-compact': compact }">
     <div class="roster-toolbar glass-panel">
       <div class="roster-toolbar-copy">
-        <div class="roster-step-eyebrow">名册识别 · 先导入名册</div>
-        <div class="roster-title">导入学生名册</div>
-        <div
-          v-if="hasRoster"
-          class="roster-ready-hint"
-          role="status"
-        >
-          <span class="roster-ready-dot" aria-hidden="true">✓</span>
-          名册已就绪（{{ roster.students.length }} 人）
+        <div class="roster-title">
+          学生名册
+          <n-tag
+            v-if="hasRoster"
+            size="tiny"
+            type="success"
+            :bordered="false"
+          >
+            {{ roster.students.length }} 人
+          </n-tag>
         </div>
-        <div v-else class="roster-ready-hint roster-ready-hint-empty">
-          还没有名册，导入 CSV / XLSX 或选择已有名册。
+        <div v-if="!hasRoster" class="roster-ready-hint roster-ready-hint-empty">
+          导入 CSV / XLSX 或选择已有名册
         </div>
       </div>
       <div class="roster-actions">
@@ -357,44 +384,45 @@ function absentLabel(student: WenyanRosterStudent): string {
           @change="handleFileChange"
         />
         <n-button
-          size="small"
+          size="tiny"
           type="primary"
           :loading="importing"
           @click="pickRosterFile"
         >
-          导入名册（CSV / XLSX）
+          导入名册
         </n-button>
         <n-button
-          size="small"
-          :type="hasRoster ? 'primary' : 'default'"
-          :secondary="!hasRoster"
-          :disabled="!hasRoster"
-          :title="
-            hasRoster
-              ? '滚动到下方「身份区框选」画身份区'
-              : '请先导入或选择学生名册'
-          "
-          @click="emit('go-workspace')"
+          size="tiny"
+          quaternary
+          @click="showRosterSettings = !showRosterSettings"
         >
-          下一步：去框选答题区域
-          <span class="next-arrow" aria-hidden="true">→</span>
+          {{ showRosterSettings ? '收起管理 ▴' : '管理 ▾' }}
         </n-button>
       </div>
     </div>
 
-    <div class="roster-library glass-panel">
-      <div class="library-field">
-        <span class="field-label">当前名册</span>
-        <n-select
-          size="small"
-          :value="roster.activeRosterId || null"
-          :options="rosterOptions"
-          placeholder="还没有名册，请先导入"
-          :disabled="!roster.rosters.length"
-          style="width: 260px"
-          @update:value="handleActiveChange"
-        />
-      </div>
+    <div class="roster-select-row">
+      <n-select
+        size="small"
+        :value="roster.activeRosterId || null"
+        :options="rosterOptions"
+        placeholder="选择已有名册"
+        :disabled="!roster.rosters.length"
+        style="flex: 1; min-width: 0"
+        @update:value="handleActiveChange"
+      />
+      <n-button
+        v-if="hasRoster"
+        size="small"
+        secondary
+        type="primary"
+        @click="emit('go-workspace')"
+      >
+        去框题 →
+      </n-button>
+    </div>
+
+    <div v-if="showRosterSettings && activeRoster" class="roster-library glass-panel">
       <div class="library-field library-name">
         <span class="field-label">名册名称</span>
         <div class="inline-name">
@@ -404,7 +432,7 @@ function absentLabel(student: WenyanRosterStudent): string {
             :disabled="!activeRoster"
             :maxlength="60"
             placeholder="名册名称"
-            style="width: 180px"
+            style="flex: 1; min-width: 120px"
           />
           <n-button
             size="small"
@@ -412,114 +440,141 @@ function absentLabel(student: WenyanRosterStudent): string {
             :disabled="!activeRoster || !nameDraft.trim() || nameDraft.trim() === activeRoster.name"
             @click="handleRename"
           >
-            保存名称
+            保存
           </n-button>
         </div>
       </div>
       <div class="library-field">
-        <span class="field-label">自动采纳</span>
         <div class="auto-adopt">
           <n-switch
+            size="small"
             :value="roster.autoAdopt"
             :disabled="!activeRoster"
             @update:value="handleAutoAdopt"
           />
           <span>高置信自动预选</span>
         </div>
+        <n-popconfirm
+          :disabled="!activeRoster"
+          positive-text="删除"
+          negative-text="取消"
+          @positive-click="handleDelete"
+        >
+          <template #trigger>
+            <n-button size="tiny" secondary type="error" :disabled="!activeRoster">
+              删除名册
+            </n-button>
+          </template>
+          删除当前名册？已保存的答卷关联不会删除，但本项目的当前名册会被清空。
+        </n-popconfirm>
       </div>
-      <n-popconfirm
-        :disabled="!activeRoster"
-        positive-text="删除"
-        negative-text="取消"
-        @positive-click="handleDelete"
-      >
-        <template #trigger>
-          <n-button size="small" secondary :disabled="!activeRoster">
-            删除当前名册
-          </n-button>
-        </template>
-        删除当前名册？已保存的答卷关联不会删除，但本项目的当前名册会被清空。
-      </n-popconfirm>
     </div>
 
     <template v-if="activeRoster">
       <div class="roster-summary">
-        <n-tag size="small" type="success" :bordered="false">
-          已匹配 {{ matchedCount }}
-        </n-tag>
+        <button
+          type="button"
+          class="roster-stat-btn"
+          :class="{ 'is-active': showMatchedRows }"
+          @click="showMatchedRows = !showMatchedRows"
+        >
+          ✓ 已匹配 {{ matchedCount }}
+          <span class="stat-toggle">{{ showMatchedRows ? '收起' : '展开' }}</span>
+        </button>
         <n-tag size="small" type="warning" :bordered="false">
           疑似 {{ suspectCount }}
         </n-tag>
         <n-tag size="small" type="warning" :bordered="false">
           需核对 {{ ambiguousCount }}
         </n-tag>
-        <n-tag size="small" type="default" :bordered="false">
+        <button
+          type="button"
+          class="roster-stat-btn"
+          :class="{ 'is-active': showAbsentList }"
+          @click="showAbsentList = !showAbsentList"
+        >
           未出现 {{ absentCount }}
-        </n-tag>
-        <span class="roster-tip">
-          当前名册：{{ activeRoster.name }}（{{ roster.students.length }} 人）
-        </span>
+        </button>
+      </div>
+
+      <div v-if="previewRows.length" class="roster-filter-bar">
+        <n-input
+          v-model:value="rowKeyword"
+          size="small"
+          clearable
+          placeholder="搜索卷号 / 姓名 / 学号…"
+          style="flex: 1"
+        />
+        <n-button
+          size="small"
+          type="primary"
+          :loading="applying"
+          @click="handleApply"
+        >
+          保存关联
+        </n-button>
       </div>
 
       <div v-if="previewRows.length" class="roster-table glass-panel">
-        <div class="roster-row roster-header">
-          <span>答卷</span>
-          <span>当前识别身份</span>
-          <span>匹配状态</span>
-          <span>建议</span>
-          <span>关联到名册学生</span>
-        </div>
-        <div
-          v-for="row in previewRows"
-          :key="row.paperId"
-          class="roster-row"
-        >
-          <div class="roster-paper">
-            <span class="paper-code">{{ row.paperCode }}</span>
-            <n-tag v-if="row.linked" size="tiny" type="success" :bordered="false">
-              已保存关联
-            </n-tag>
+        <template v-if="visibleRows.length">
+          <div
+            v-for="row in visibleRows"
+            :key="row.paperId"
+            class="roster-card-row"
+          >
+            <div class="roster-card-top">
+              <div class="roster-paper">
+                <span class="paper-code">{{ row.paperCode }}</span>
+                <n-tag size="tiny" :type="statusType(row.status)" :bordered="false">
+                  {{ row.status }}
+                </n-tag>
+              </div>
+              <span class="current-identity">{{ displayCurrent(row) }}</span>
+            </div>
+            <div v-if="suggestText(row)" class="suggest-text">
+              建议：{{ suggestText(row) }}
+            </div>
+            <n-select
+              size="small"
+              filterable
+              clearable
+              :value="choices[row.paperId] || null"
+              :options="studentOptions"
+              placeholder="关联名册学生"
+              style="width: 100%"
+              @update:value="choices[row.paperId] = $event ?? ''"
+            />
           </div>
-          <span class="current-identity">{{ displayCurrent(row) }}</span>
-          <div>
-            <n-tag size="small" :type="statusType(row.status)" :bordered="false">
-              {{ row.status }}
-            </n-tag>
-          </div>
-          <span class="suggest-text">{{ suggestText(row) || '—' }}</span>
-          <n-select
-            size="small"
-            filterable
-            clearable
-            :value="choices[row.paperId] || null"
-            :options="studentOptions"
-            placeholder="选择名册学生"
-            style="width: 100%"
-            @update:value="choices[row.paperId] = $event ?? ''"
-          />
-        </div>
-        <div class="roster-table-actions">
-          <span class="roster-tip">
-            只保存已选择的行；同一学号只能关联一份答卷。
+        </template>
+        <div v-else class="roster-collapsed-notice">
+          <span v-if="rowKeyword.trim()">未找到匹配的答卷记录</span>
+          <span v-else>
+            全部 {{ matchedCount }} 份答卷均已正常匹配，无异常项。
           </span>
           <n-button
-            size="small"
+            v-if="!rowKeyword.trim() && matchedCount > 0"
+            size="tiny"
+            quaternary
             type="primary"
-            :loading="applying"
-            @click="handleApply"
+            @click="showMatchedRows = true"
           >
-            确认保存名册关联
+            展开全部 {{ previewRows.length }} 份 ▾
           </n-button>
         </div>
       </div>
       <n-empty
         v-else
-        description="还没有身份识别结果。先到下方「身份区」框选并识别，结果会在这里与名册匹配。"
+        description="在左侧画布框选身份区并识别后，结果会自动与名册匹配。"
         class="canvas-empty"
       />
 
-      <div class="absent-card glass-panel">
-        <div class="absent-title">未出现在本场答卷中的名册学生</div>
+      <div v-if="showAbsentList" class="absent-card glass-panel">
+        <div class="absent-head">
+          <span class="absent-title">未出现在本场答卷中（{{ absentCount }} 人）</span>
+          <n-button size="tiny" quaternary @click="showAbsentList = false">
+            收起 ▴
+          </n-button>
+        </div>
         <div v-if="roster.preview?.absent?.length" class="absent-list">
           <n-tag
             v-for="student in roster.preview.absent"
@@ -535,7 +590,7 @@ function absentLabel(student: WenyanRosterStudent): string {
     </template>
     <n-empty
       v-else
-      description="还没有名册。导入 CSV / XLSX（首行含“学号”“姓名”，班级可选）后即可在下方核对身份区。"
+      description="先导入学生名册（CSV / XLSX），即可在左侧框选身份区后自动匹配。"
       class="canvas-empty"
     />
   </div>
@@ -545,7 +600,72 @@ function absentLabel(student: WenyanRosterStudent): string {
 .roster-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
+}
+
+.roster-select-row,
+.roster-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.roster-stat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.9);
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.roster-stat-btn.is-active {
+  border-color: var(--accent-bright, #0e7a7c);
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.1);
+  color: var(--accent-ink, #0f5661);
+}
+
+.stat-toggle {
+  font-size: 11px;
+  color: var(--accent-ink, #0f5661);
+}
+
+.roster-card-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.roster-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.roster-collapsed-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px;
+  font-size: 12.5px;
+  color: #64748b;
+  text-align: center;
+}
+
+.absent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
 }
 
 .roster-toolbar {

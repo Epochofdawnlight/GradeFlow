@@ -3135,12 +3135,12 @@ onBeforeUnmount(() => {
       </div>
 
       <template v-else>
-        <!-- 跨答卷需复核总览：工具栏下方、左栏/原卡上方；默认展开，直接列出学生+题号 -->
+        <!-- 跨答卷需复核总览：默认折叠为单行摘要，避免把答题卡画布挤出首屏 -->
         <div class="omr-zone-review">
           <ReviewQueue
             :items="reviewItems"
             title="选择题需复核"
-            :default-expanded="true"
+            :default-expanded="false"
             empty-text="全部机读题已核对，没有需复核的题目。"
             @select="handleReviewSelect"
           />
@@ -3850,8 +3850,12 @@ onBeforeUnmount(() => {
 <style scoped>
 /* 内嵌容器：不再 fixed/inset/z-index，融进工作台页签内部，整页自然纵向滚动 */
 .omr-zone {
-  --omr-zone-card-height: clamp(420px, calc(100vh - 340px), 680px);
+  --omr-zone-card-height: clamp(460px, calc(100vh - 210px), 820px);
   position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;

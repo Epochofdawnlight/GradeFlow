@@ -30,11 +30,6 @@ watch(
     <div class="shell-main">
       <div class="window-drag-strip" aria-hidden="true" />
       <TopContextBar />
-      <div
-        v-show="!isVisualizerMode"
-        class="shell-scroll-fade"
-        aria-hidden="true"
-      />
       <main
         ref="contentRef"
         class="shell-content"

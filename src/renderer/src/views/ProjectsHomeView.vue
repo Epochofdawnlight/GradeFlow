@@ -13,8 +13,10 @@ const projectsStore = useProjectsStore();
 
 const showCreateModal = ref(false);
 const creatingProject = ref(false);
+const mounted = ref(false);
 
 onMounted(() => {
+  mounted.value = true;
   projectsStore.clearSelection();
 });
 
@@ -81,44 +83,49 @@ function getProjectStatus(project: ProjectMeta): string {
 </script>
 
 <template>
-  <div class="page-stack">
-    <section class="hero-panel">
-      <div>
-        <div class="eyebrow">项目工作台</div>
-        <h2 class="section-title">项目</h2>
-        <p class="section-copy">选择一个项目进入阅卷工作台。</p>
-      </div>
-      <n-button type="primary" size="large" @click="showCreateModal = true">新建项目</n-button>
-    </section>
+  <div class="projects-page">
+    <Teleport v-if="mounted" to="#top-bar-right">
+      <n-button type="primary" size="small" @click="showCreateModal = true">
+        + 新建项目
+      </n-button>
+    </Teleport>
 
-    <section v-if="projectsStore.projects.length" class="project-grid">
-      <article
-        v-for="project in projectsStore.projects"
-        :key="project.id"
-        class="project-card"
-        tabindex="0"
-        @click="openProject(project.id)"
-        @keydown.enter.prevent="openProject(project.id)"
-        @keydown.space.prevent="openProject(project.id)"
-      >
-        <div class="project-card-head">
-          <h3>{{ project.name }}</h3>
-          <StatusPill :value="getProjectStatus(project)" />
-        </div>
-        <div class="project-card-metrics">
-          <span>{{ project.stats.importedPaperCount }} 套导入</span>
-          <span>{{ project.stats.gradedPaperCount }} 套已批改</span>
-        </div>
-        <div class="project-card-footer">
-          <span>平均分 {{ project.stats.averageScore }}</span>
-          <span>{{ getProjectSummary(project) }}</span>
-        </div>
-      </article>
-    </section>
+    <div class="page-scroll-body">
+      <section v-if="projectsStore.projects.length" class="project-grid">
+        <article
+          v-for="project in projectsStore.projects"
+          :key="project.id"
+          class="project-card"
+          tabindex="0"
+          @click="openProject(project.id)"
+          @keydown.enter.prevent="openProject(project.id)"
+          @keydown.space.prevent="openProject(project.id)"
+        >
+          <div class="project-card-head">
+            <h3>{{ project.name }}</h3>
+            <StatusPill :value="getProjectStatus(project)" />
+          </div>
+          <div class="project-card-metrics">
+            <span>{{ project.stats.importedPaperCount }} 套导入</span>
+            <span>{{ project.stats.gradedPaperCount }} 套已批改</span>
+          </div>
+          <div class="project-card-footer">
+            <span>平均分 {{ project.stats.averageScore }}</span>
+            <span>{{ getProjectSummary(project) }}</span>
+          </div>
+        </article>
+      </section>
 
-    <n-card v-else class="surface-card projects-empty-state">
-      <n-empty description="还没有项目，先创建一个阅卷项目。" />
-    </n-card>
+      <n-card v-else class="surface-card projects-empty-state">
+        <n-empty description="还没有项目，先创建一个阅卷项目。">
+          <template #extra>
+            <n-button type="primary" @click="showCreateModal = true">
+              新建项目
+            </n-button>
+          </template>
+        </n-empty>
+      </n-card>
+    </div>
 
     <CreateProjectModal
       :show="showCreateModal"
@@ -128,3 +135,14 @@ function getProjectStatus(project: ProjectMeta): string {
     />
   </div>
 </template>
+
+<style scoped>
+.projects-page {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+</style>

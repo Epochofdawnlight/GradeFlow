@@ -1,0 +1,379 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import {
+  NButton,
+  NCheckbox,
+  NEmpty,
+  NInput,
+  NPopconfirm,
+  NTag,
+  useMessage,
+} from 'naive-ui';
+import type { PaperRecord } from '@preload/contracts';
+
+const props = defineProps<{
+  projectId: string;
+  papers: PaperRecord[];
+  importing?: boolean;
+}>();
+
+const emit = defineEmits<{
+  (event: 'open-import'): void;
+  (event: 'deleted', ids: string[]): void;
+  (event: 'go-roster'): void;
+}>();
+
+const message = useMessage();
+const keyword = ref('');
+const selectedIds = ref<string[]>([]);
+const deleting = ref(false);
+
+watch(
+  () => props.projectId,
+  () => {
+    selectedIds.value = [];
+    keyword.value = '';
+  },
+);
+
+watch(
+  () => props.papers,
+  (list) => {
+    const valid = new Set(list.map((p) => p.id));
+    selectedIds.value = selectedIds.value.filter((id) => valid.has(id));
+  },
+);
+
+const filteredPapers = computed(() => {
+  const q = keyword.value.trim().toLowerCase();
+  if (!q) return props.papers;
+  return props.papers.filter((p) => {
+    const code = (p.paperCode || '').toLowerCase();
+    const id = (p.id || '').toLowerCase();
+    return code.includes(q) || id.includes(q);
+  });
+});
+
+const totalPages = computed(() =>
+  props.papers.reduce(
+    (sum, p) => sum + (p.pageCount || p.originalPages?.length || 1),
+    0,
+  ),
+);
+
+const allFilteredSelected = computed(
+  () =>
+    filteredPapers.value.length > 0 &&
+    filteredPapers.value.every((p) => selectedIds.value.includes(p.id)),
+);
+
+const someFilteredSelected = computed(
+  () =>
+    !allFilteredSelected.value &&
+    filteredPapers.value.some((p) => selectedIds.value.includes(p.id)),
+);
+
+function toggleAll(checked: boolean): void {
+  const filteredSet = new Set(filteredPapers.value.map((p) => p.id));
+  if (checked) {
+    const next = new Set(selectedIds.value);
+    for (const id of filteredSet) next.add(id);
+    selectedIds.value = Array.from(next);
+  } else {
+    selectedIds.value = selectedIds.value.filter((id) => !filteredSet.has(id));
+  }
+}
+
+function toggleOne(id: string, checked: boolean): void {
+  if (checked) {
+    if (!selectedIds.value.includes(id)) {
+      selectedIds.value = [...selectedIds.value, id];
+    }
+  } else {
+    selectedIds.value = selectedIds.value.filter((item) => item !== id);
+  }
+}
+
+async function deletePaperIds(ids: string[]): Promise<void> {
+  if (!props.projectId || !ids.length || deleting.value) return;
+  deleting.value = true;
+  const succeeded: string[] = [];
+  let failedCount = 0;
+  try {
+    for (const paperId of ids) {
+      try {
+        await window.neuromark.projects.removePaper(props.projectId, paperId);
+        succeeded.push(paperId);
+      } catch {
+        failedCount += 1;
+      }
+    }
+    if (succeeded.length) {
+      selectedIds.value = selectedIds.value.filter(
+        (id) => !succeeded.includes(id),
+      );
+      emit('deleted', succeeded);
+      message.success(`已删除 ${succeeded.length} 份答卷。`);
+    }
+    if (failedCount > 0) {
+      message.warning(`有 ${failedCount} 份答卷删除失败，请刷新后重试。`);
+    }
+  } finally {
+    deleting.value = false;
+  }
+}
+</script>
+
+<template>
+  <section class="papers-pane glass-panel" aria-label="答卷管理">
+    <header class="papers-toolbar">
+      <div class="papers-toolbar-left">
+        <div class="papers-stats">
+          <span class="papers-title">答卷管理</span>
+          <n-tag size="small" :bordered="false" type="info">
+            共 {{ papers.length }} 份
+          </n-tag>
+          <n-tag size="small" :bordered="false">
+            {{ totalPages }} 页
+          </n-tag>
+        </div>
+        <n-input
+          v-model:value="keyword"
+          size="small"
+          clearable
+          placeholder="搜索答卷编号…"
+          style="width: 200px"
+        />
+      </div>
+
+      <div class="papers-toolbar-right">
+        <n-popconfirm
+          v-if="selectedIds.length > 0"
+          positive-text="确认删除"
+          negative-text="取消"
+          @positive-click="deletePaperIds(selectedIds)"
+        >
+          <template #trigger>
+            <n-button
+              size="small"
+              type="error"
+              secondary
+              :loading="deleting"
+            >
+              删除已选 ({{ selectedIds.length }})
+            </n-button>
+          </template>
+          确定删除选中的 {{ selectedIds.length }} 份答卷？该操作将同步移除对应识别与判分记录。
+        </n-popconfirm>
+
+        <n-button
+          size="small"
+          type="primary"
+          :loading="importing"
+          @click="emit('open-import')"
+        >
+          + 导入答卷（PDF / 图片）
+        </n-button>
+
+        <n-button
+          v-if="papers.length > 0"
+          size="small"
+          secondary
+          type="primary"
+          @click="emit('go-roster')"
+        >
+          下一步：名册识别 →
+        </n-button>
+      </div>
+    </header>
+
+    <div v-if="!papers.length" class="papers-empty">
+      <n-empty description="当前项目还没有导入答卷">
+        <template #extra>
+          <n-button type="primary" @click="emit('open-import')">
+            导入答卷（支持整批扫描 PDF 自动拆分或单份图片）
+          </n-button>
+        </template>
+      </n-empty>
+    </div>
+
+    <div v-else class="papers-table-wrap">
+      <div class="papers-row papers-row-head">
+        <div class="col-check">
+          <n-checkbox
+            :checked="allFilteredSelected"
+            :indeterminate="someFilteredSelected"
+            @update:checked="toggleAll"
+          />
+        </div>
+        <div class="col-code">答卷编号</div>
+        <div class="col-pages">页数</div>
+        <div class="col-student">批阅状态</div>
+        <div class="col-actions">操作</div>
+      </div>
+
+      <div class="papers-list-scroll">
+        <div
+          v-for="paper in filteredPapers"
+          :key="paper.id"
+          class="papers-row"
+          :class="{ 'is-selected': selectedIds.includes(paper.id) }"
+        >
+          <div class="col-check">
+            <n-checkbox
+              :checked="selectedIds.includes(paper.id)"
+              @update:checked="toggleOne(paper.id, $event)"
+            />
+          </div>
+          <div class="col-code">
+            <strong>{{ paper.paperCode }}</strong>
+          </div>
+          <div class="col-pages">
+            <n-tag size="tiny" :bordered="false">
+              {{ paper.pageCount || paper.originalPages?.length || 1 }} 页
+            </n-tag>
+          </div>
+          <div class="col-student">
+            <n-tag
+              size="tiny"
+              :bordered="false"
+              :type="
+                paper.gradingStatus === 'completed'
+                  ? 'success'
+                  : paper.gradingStatus === 'failed'
+                    ? 'error'
+                    : 'default'
+              "
+            >
+              {{
+                paper.gradingStatus === 'completed'
+                  ? '已批阅'
+                  : paper.gradingStatus === 'failed'
+                    ? '批阅失败'
+                    : paper.gradingStatus === 'processing'
+                      ? '批阅中'
+                      : '待批阅'
+              }}
+            </n-tag>
+          </div>
+          <div class="col-actions">
+            <n-popconfirm
+              positive-text="删除"
+              negative-text="取消"
+              @positive-click="deletePaperIds([paper.id])"
+            >
+              <template #trigger>
+                <n-button size="tiny" quaternary type="error" :disabled="deleting">
+                  删除
+                </n-button>
+              </template>
+              确定删除答卷「{{ paper.paperCode }}」吗？
+            </n-popconfirm>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.papers-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.papers-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.papers-toolbar-left,
+.papers-toolbar-right,
+.papers-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.papers-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.papers-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.papers-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.papers-row {
+  display: grid;
+  grid-template-columns: 40px minmax(140px, 1.2fr) 84px minmax(160px, 1.4fr) 84px;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
+  font-size: 13px;
+}
+
+.papers-row-head {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  background: rgba(248, 250, 252, 0.9);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.papers-list-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.papers-row:not(.papers-row-head):hover {
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.04);
+}
+
+.papers-row.is-selected {
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.08);
+}
+
+.student-badge {
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.student-unlinked {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.col-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+</style>
