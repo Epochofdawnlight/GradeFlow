@@ -1,6 +1,6 @@
 {
   "name": "gradeflow-client",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "description": "阅流（GradeFlow）· AI 阅卷桌面端",
   "type": "module",
   "main": "dist-electron/main/index.js",

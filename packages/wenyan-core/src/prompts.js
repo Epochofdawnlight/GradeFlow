@@ -160,9 +160,25 @@ const VISUAL_MIXED_OCR_NOTE = '【图文混合题：这一题既有文字作答�
  * 一个题号可以对应多块区域（例如答案跨栏，被拆成左栏底部 + 中栏顶部两块），
  * 每块单独输出，工具按标注顺序拼接。
  */
-function buildRegionOcrMessages({ questions, regions, globalNotes = '', identityDataUrl = '', subject = '', stage = '', ignoreRedInk = false }) {
+function buildRegionOcrMessages({ questions, regions, globalNotes = '', identityDataUrl = '', subject = '', stage = '', ignoreRedInk = false, materials = null }) {
   const qlist = questions.map(questionBrief).join('\n');
   const content = [];
+
+  // 云端 OCR 识别阶段附带题目材料（仅用于语境辨字，显著提升专有名词与潦草手写准确率；本地 PaddleOCR 不走本函数）
+  const qById = new Map((questions || []).map((q) => [String(q && q.id || ''), q]));
+  const materialBlocks = [];
+  const seenMat = new Set();
+  if (materials && typeof materials === 'object') {
+    for (const r of (regions || [])) {
+      const qid = String(r && r.qid || '');
+      const q = qById.get(qid) || { id: qid };
+      const mat = String(materialForQuestion(q, materials) || '').trim();
+      if (!mat || seenMat.has(mat)) continue;
+      seenMat.add(mat);
+      materialBlocks.push(`【第 ${qid} 题相关材料】\n${mat.slice(0, 2000)}`);
+      if (materialBlocks.length >= 4) break;
+    }
+  }
 
   const list = (regions || []).map((r, i) => ({
     idx: Number(r.index) || i + 1,
@@ -214,6 +230,18 @@ function buildRegionOcrMessages({ questions, regions, globalNotes = '', identity
 
   content.push({ type: 'text', text });
 
+  if (materialBlocks.length) {
+    content.push({
+      type: 'text',
+      text: [
+        '【题目材料（仅供辨认潦草字迹与专有名词参考）】',
+        '以下材料只用于辅助你判断学生手写中笔画相近的字或术语；严禁据此补全、纠正、扩写学生图上没有写出的任何字。',
+        '',
+        ...materialBlocks,
+      ].join('\n'),
+    });
+  }
+
   // 老师手动圈定的身份信息区：只用于读取年级/班级/姓名，不参与任何题目的答案归位
   if (identityDataUrl) {
     content.push({ type: 'text', text: '—— 身份信息图片（老师手动圈定；只用于读取年级/班级/姓名，不要抄进任何区域答案） ——' });
@@ -245,7 +273,7 @@ function buildRegionOcrMessages({ questions, regions, globalNotes = '', identity
  *   3) 明确要求跳过印刷体 → 避免把「需要地区」这类栏目词抄成答案。
  * 归位仍由代码按老师标注确定，模型返回内容里不携带任何题号信息。
  */
-function buildRegionPlainOcrMessages({ region, globalNotes = '', subject = '', stage = '', ignoreRedInk = false }) {
+function buildRegionPlainOcrMessages({ region, globalNotes = '', subject = '', stage = '', ignoreRedInk = false, material = '' }) {
   const qidLabel = `第 ${region.qid || '?'} 题`;
   const label = Number(region.partCount) > 1
     ? `${qidLabel} 第 ${region.part}/${region.partCount} 块`
@@ -268,6 +296,13 @@ function buildRegionPlainOcrMessages({ region, globalNotes = '', subject = '', s
     '6) 直接回复抄录结果本身。不要加“学生作答：”这类前缀，不要加引号，不要加解释。'
   ];
   if (globalNotes) lines.push('', '补充说明：' + String(globalNotes).slice(0, 500));
+  if (material && String(material).trim()) {
+    lines.push(
+      '',
+      '【题目材料（仅用于辨认潦草专有名词，严禁据此补写图上没有的字）】',
+      String(material).trim().slice(0, 1800),
+    );
+  }
   const text = lines.join('\n');
 
   return [

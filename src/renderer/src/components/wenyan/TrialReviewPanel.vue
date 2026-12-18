@@ -2606,7 +2606,13 @@ onBeforeUnmount(() => {
 }
 
 .trial-body {
+  flex: 1 1 0;
+  min-height: 0;
+  height: 100%;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 /* 讨论抽屉 --------------------------------------------------------------- */

@@ -752,7 +752,7 @@ function regionOutputIndex(origin, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-async function ocrRegions({ joint, regions, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, batchSize = 8, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false, memoryPrefix = '', usageMeta = {}, batchOffset = 0 }) {
+async function ocrRegions({ joint, regions, channel, questions, globalNotes = '', logger = () => {}, concurrency = 2, batchSize = 8, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false, memoryPrefix = '', usageMeta = {}, batchOffset = 0, materials = null }) {
   const list = (regions || []).filter((r) => r && r.dataUrl);
   const results = [];
   const errors = [];
@@ -793,7 +793,8 @@ async function ocrRegions({ joint, regions, channel, questions, globalNotes = ''
             subject,
             stage,
             ignoreRedInk,
-            identityDataUrl: bi === 0 ? identityDataUrl : ''
+            identityDataUrl: bi === 0 ? identityDataUrl : '',
+            materials: joint ? null : materials
           });
           if (joint) {
             // 单次调用模式：识别与判分共用一次模型请求，长期阅卷记忆前缀同样放在 system 最前。
@@ -1190,7 +1191,8 @@ function buildOmrUsageMeta(paper, start, count, extra) {
  *
  * @param {Object} params { regions, channel, globalNotes, logger, concurrency, identityDataUrl, signal }
  */
-async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = () => {}, concurrency = 2, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false, usageMeta = {} }) {
+async function ocrRegionsPlain({ regions, channel, questions = [], materials = null, globalNotes = '', logger = () => {}, concurrency = 2, identityDataUrl = '', signal = null, subject = '', stage = '', ignoreRedInk = false, usageMeta = {} }) {
+  const qById = new Map((questions || []).map((q) => [String(q && q.id || ''), q]));
   const list = (regions || []).filter((r) => r && r.dataUrl);
   const results = new Array(list.length).fill(null);
   const rawParts = new Array(list.length).fill('');
@@ -1217,12 +1219,15 @@ async function ocrRegionsPlain({ regions, channel, globalNotes = '', logger = ()
         };
         const t0 = Date.now();
         try {
+          const qForMat = qById.get(String(r.qid || '')) || { id: String(r.qid || '') };
+          const regionMaterial = materials ? String(materialForQuestion(qForMat, materials) || '') : '';
           const res = await callChat(channel, buildRegionPlainOcrMessages({
             region: { qid: r.qid, part: base.part, partCount: base.partCount, dataUrl: r.dataUrl },
             globalNotes,
             subject,
             stage,
-            ignoreRedInk
+            ignoreRedInk,
+            material: regionMaterial
           }), {
             timeoutMs: channel.timeoutMs,
             maxRetries: channel.maxRetries,
@@ -1878,6 +1883,8 @@ async function analyzeSheet(params) {
               ? await ocrRegionsPlain({
                   regions: bucket.regions,
                   channel: bucket.chan,
+                  questions: questions.filter((q) => !isManualQuestion(q)),
+                  materials,
                   globalNotes,
                   subject,
                   stage,
@@ -1893,6 +1900,7 @@ async function analyzeSheet(params) {
                   regions: bucket.regions,
                   channel: bucket.chan,
                   questions: questions.filter((q) => !isManualQuestion(q)),
+                  materials,
                   globalNotes,
                   subject,
                   stage,

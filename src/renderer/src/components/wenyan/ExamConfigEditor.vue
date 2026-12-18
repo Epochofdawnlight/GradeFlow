@@ -134,6 +134,14 @@ function updateQuestionPassMode(
   }
 }
 
+function questionModeShortLabel(question: WenyanQuestion): string {
+  const mode = questionPassModeValue(question);
+  if (mode === 'manual') return '仅人工';
+  if (mode === 'single') return '单次调用';
+  if (mode === 'two-pass') return '两步阅卷';
+  return props.config.passMode === 'single' ? '跟随(单次)' : '跟随(两步)';
+}
+
 function isQuestionTwoPassEffective(question: WenyanQuestion): boolean {
   const mode = questionPassModeValue(question);
   if (mode === 'manual' || mode === 'single') {
@@ -684,11 +692,17 @@ function setKeywords(question: WenyanQuestion, value: string): void {
             <div class="question-head-actions">
               <n-button
                 size="tiny"
-                quaternary
+                secondary
+                type="primary"
+                class="question-mode-trigger"
                 :disabled="disabled"
                 @click="toggleOverrideExpanded(question, index)"
               >
-                {{ isOverrideExpanded(question, index) ? '收起独立配置' : '模型/模式' }}
+                {{
+                  isOverrideExpanded(question, index)
+                    ? '收起模型/模式 ▴'
+                    : `模型/模式 · ${questionModeShortLabel(question)} ▾`
+                }}
               </n-button>
               <n-button
                 size="tiny"
@@ -706,6 +720,9 @@ function setKeywords(question: WenyanQuestion, value: string): void {
             v-if="isOverrideExpanded(question, index)"
             class="question-override-box"
           >
+            <div class="override-science-tip">
+              💡 理科卷子（数理化生等）或含画图、几何、受力分析、复杂公式的题目，建议设为<strong>「单次调用」</strong>并选用较强的多模态视觉模型，避免两步文字抄录丢失图形与公式。
+            </div>
             <label class="field">
               <span class="field-label">本题批阅方式</span>
               <n-select
@@ -1269,7 +1286,22 @@ function setKeywords(question: WenyanQuestion, value: string): void {
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(var(--accent-rgb, 14, 122, 124), 0.05);
-  border: 1px dashed rgba(var(--accent-rgb, 14, 122, 124), 0.22);
+  border: 1px dashed rgba(var(--accent-rgb, 14, 122, 124), 0.25);
+}
+
+.override-science-tip {
+  grid-column: 1 / -1;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  color: #92400e;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.question-mode-trigger {
+  font-weight: 700;
 }
 
 .exam-config.is-compact .question-override-box {
