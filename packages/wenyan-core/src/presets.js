@@ -46,7 +46,7 @@ const DEFAULT_RUBRIC = {
   subject: '',              // 学科（1.2.26 起进提示词）：白名单外一律归零
   stage: '',                // 学段：初中 | 高中 | 空（未选择）
   confidenceThreshold: 0.75,   // 低于该置信度会附「把握较低」提示（不影响给分）
-  rounding: 0.5,               // 得分离散粒度：0 / 0.5 / 1
+  rounding: 1,                 // 得分离散粒度：0.5 / 1（默认 1）
   emptyAnswerScore: 0,         // 未作答得分
   markWrongWhenMismatch: true
 };

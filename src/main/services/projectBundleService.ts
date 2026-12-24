@@ -33,8 +33,8 @@ const EXCLUDED_TABLES = new Set([
   'projects',
   'tasks',
   'llm_usage_records',
-  'wenyan_jobs',
-  'wenyan_job_items',
+  'wenyan_grading_jobs',
+  'wenyan_task_items',
   'wenyan_rubric_chats',
   'global_agent_sessions',
   'global_agent_messages',
@@ -43,7 +43,7 @@ const EXCLUDED_TABLES = new Set([
 const TEMPLATE_ONLY_TABLES = new Set([
   'wenyan_exam_configs',
   'wenyan_omr_configs',
-  'wenyan_rosters',
+  'wenyan_roster_project_state',
 ]);
 
 async function walkFiles(dir: string, prefix = ''): Promise<Array<{ rel: string; abs: string }>> {
@@ -121,6 +121,22 @@ export async function exportProjectBundle(
     tablesData[table] = db
       .prepare(`SELECT * FROM "${table}" WHERE project_id = ?`)
       .all(projectId) as Array<Record<string, unknown>>;
+  }
+
+  // wenyan_rosters 为全局表（无 project_id 列），按当前项目绑定的 roster_id 精确附带导出
+  const rosterStateRows = tablesData.wenyan_roster_project_state ?? [];
+  const boundRosterIds = Array.from(
+    new Set(
+      rosterStateRows
+        .map((r) => String(r.roster_id ?? '').trim())
+        .filter(Boolean),
+    ),
+  );
+  if (boundRosterIds.length) {
+    const placeholders = boundRosterIds.map(() => '?').join(', ');
+    tablesData.wenyan_rosters = db
+      .prepare(`SELECT * FROM "wenyan_rosters" WHERE id IN (${placeholders})`)
+      .all(...boundRosterIds) as Array<Record<string, unknown>>;
   }
 
   const manifest = {
@@ -259,7 +275,10 @@ export async function importProjectBundle(
   const paperIdMap = new Map<string, string>();
   const rosterIdMap = new Map<string, string>();
 
-  const existingTables = new Set(listProjectScopedTables());
+  const existingTables = new Set([
+    ...listProjectScopedTables(),
+    'wenyan_rosters',
+  ]);
 
   // 先为 paper_records / wenyan_rosters 生成新 ID 映射，避免与本机旧项目主键冲突
   for (const row of bundle.tables.paper_records ?? []) {
@@ -282,7 +301,14 @@ export async function importProjectBundle(
       );
     }
 
-    for (const [table, rows] of Object.entries(bundle.tables ?? {})) {
+    // 先导入全局名册表 wenyan_rosters，再导入依赖它的项目表，避免外键/引用顺序问题
+    const orderedEntries = Object.entries(bundle.tables ?? {}).sort(([a], [b]) => {
+      if (a === 'wenyan_rosters') return -1;
+      if (b === 'wenyan_rosters') return 1;
+      return 0;
+    });
+
+    for (const [table, rows] of orderedEntries) {
       if (!existingTables.has(table) || !Array.isArray(rows) || !rows.length) {
         continue;
       }

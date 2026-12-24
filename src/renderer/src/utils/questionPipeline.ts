@@ -43,6 +43,7 @@ export interface PipelineEntry {
   needsAttention: boolean;
   isAnchor: boolean;
   attentionReason: string;
+  attentionReasons: string[];
 }
 
 export function normalizePipelineQid(raw: string): string {
@@ -68,9 +69,13 @@ function rawAttentionInfo(
   rawRow: WenyanQuestionResult | null,
   scoreRow: QuestionScore,
   isManual: boolean,
-): { needsAttention: boolean; reason: string } {
+): { needsAttention: boolean; reason: string; reasons: string[] } {
   if (isManual) {
-    return { needsAttention: true, reason: '仅人工批改' };
+    return {
+      needsAttention: true,
+      reason: '本题设为「仅人工批改」，未交由 AI 判分',
+      reasons: ['本题设为「仅人工批改」，未交由 AI 判分'],
+    };
   }
   const flagged = Boolean(
     rawRow?.needsAttention ||
@@ -80,16 +85,44 @@ function rawAttentionInfo(
       (scoreRow.issues && scoreRow.issues.length > 0),
   );
   if (!flagged) {
-    return { needsAttention: false, reason: '' };
+    return { needsAttention: false, reason: '', reasons: [] };
   }
-  const firstNote =
-    (Array.isArray(rawRow?.infoNotes) && rawRow!.infoNotes.find((s) => String(s ?? '').trim())) ||
-    (Array.isArray(rawRow?.scoreIssues) && rawRow!.scoreIssues.find((s) => String(s ?? '').trim())) ||
-    (scoreRow.issues && scoreRow.issues[0]) ||
-    '需人工复核';
+  const reasons: string[] = [];
+  const push = (text: unknown) => {
+    const cleaned = String(text ?? '')
+      .replace(/请留意核对/g, '请复核核对')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned && !reasons.includes(cleaned)) {
+      reasons.push(cleaned);
+    }
+  };
+  if (rawRow?.gradeMissing) {
+    push('AI 判分结果缺失，需人工补判');
+  }
+  if (rawRow?.uncertain) {
+    const conf =
+      typeof rawRow.confidence === 'number' && Number.isFinite(rawRow.confidence)
+        ? `（识别把握 ${Math.round(rawRow.confidence * 100)}%）`
+        : '';
+    push(`字迹或判分把握较低${conf}`);
+  }
+  if (Array.isArray(rawRow?.infoNotes)) {
+    for (const n of rawRow.infoNotes) push(n);
+  }
+  if (Array.isArray(rawRow?.scoreIssues)) {
+    for (const s of rawRow.scoreIssues) push(s);
+  }
+  if (Array.isArray(scoreRow.issues)) {
+    for (const s of scoreRow.issues) push(s);
+  }
+  if (!reasons.length) {
+    reasons.push('AI 标记本题存在异常，建议人工核对原卷');
+  }
   return {
     needsAttention: true,
-    reason: String(firstNote).replace(/请留意核对/g, '请复核核对').trim(),
+    reason: reasons[0],
+    reasons,
   };
 }
 
@@ -247,6 +280,7 @@ export function buildPipelineEntries(input: {
       needsAttention: attn.needsAttention && !reviewed,
       isAnchor: Boolean(scoreRow.isAnchor),
       attentionReason: attn.reason,
+      attentionReasons: attn.reasons,
     });
   }
 

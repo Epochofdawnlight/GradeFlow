@@ -385,7 +385,7 @@ function gradeQuestion(question, studentAnswer) {
  */
 function gradeSheet(questions, items, rubric = {}) {
   const threshold = rubric.confidenceThreshold ?? 0.75;
-  const rounding = rubric.rounding ?? 0.5;
+  const rounding = rubric.rounding ?? 1;
   const itemMap = new Map();
   for (const it of items || []) {
     if (!it) continue;

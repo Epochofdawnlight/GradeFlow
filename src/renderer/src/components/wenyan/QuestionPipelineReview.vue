@@ -589,10 +589,33 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            v-if="currentEntry.attentionReason && !currentEntry.reviewed"
-            class="pipeline-attn-banner"
+            v-if="currentEntry.attentionReasons.length"
+            class="pipeline-attn-card"
+            :class="{ 'is-resolved': currentEntry.reviewed }"
+            role="status"
           >
-            {{ currentEntry.attentionReason }}
+            <div class="pipeline-attn-head">
+              <span class="pipeline-attn-badge">
+                {{ currentEntry.reviewed ? '原 AI 复核提示（已复核）' : '⚠ AI 建议人工复核' }}
+              </span>
+              <span
+                v-if="
+                  currentEntry.rawRow &&
+                  typeof currentEntry.rawRow.confidence === 'number'
+                "
+                class="pipeline-attn-conf"
+              >
+                识别置信度 {{ Math.round(currentEntry.rawRow.confidence * 100) }}%
+              </span>
+            </div>
+            <ul class="pipeline-attn-list">
+              <li
+                v-for="(reason, idx) in currentEntry.attentionReasons"
+                :key="idx"
+              >
+                {{ reason }}
+              </li>
+            </ul>
           </div>
 
           <!-- 大号分值输入 + 快捷分值网格 -->
@@ -1170,6 +1193,51 @@ onBeforeUnmount(() => {
   background: #ccfbf1;
   border: 1px solid #5eead4;
   white-space: nowrap;
+}
+
+.pipeline-attn-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pipeline-attn-card.is-resolved {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.pipeline-attn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.pipeline-attn-badge {
+  font-weight: 700;
+}
+
+.pipeline-attn-conf {
+  font-size: 11px;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.pipeline-attn-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 @media (max-width: 1080px) {

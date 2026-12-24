@@ -597,11 +597,11 @@ function setKeywords(question: WenyanQuestion, value: string): void {
           <n-input-number
             :value="config.rounding"
             :disabled="disabled"
-            :min="0.01"
+            :min="0.5"
             :max="10"
-            :step="0.1"
+            :step="0.5"
             style="width: 100%"
-            @update:value="config.rounding = $event ?? 0.5"
+            @update:value="config.rounding = $event ?? 1"
           />
         </label>
         <label class="field field-inline">

@@ -666,7 +666,7 @@ function defaultConfigInput(): WenyanExamConfigInput {
     materials: {},
     questions: [],
     confidenceThreshold: 0.75,
-    rounding: 0.5,
+    rounding: 1,
     ignoreRedInk: false,
     recognitionEngine: 'cloud',
     passMode: 'two-pass',
@@ -774,7 +774,7 @@ function normalizeConfigInput(
       Number.isFinite(confidenceThreshold) && confidenceThreshold >= 0 && confidenceThreshold <= 1
         ? confidenceThreshold
         : 0.75,
-    rounding: Number.isFinite(rounding) && rounding > 0 ? rounding : 0.5,
+    rounding: Number.isFinite(rounding) && rounding > 0 ? rounding : 1,
     ignoreRedInk: Boolean(input.ignoreRedInk),
     recognitionEngine: input.recognitionEngine === 'local' ? 'local' : 'cloud',
     passMode: input.passMode === 'single' ? 'single' : 'two-pass',

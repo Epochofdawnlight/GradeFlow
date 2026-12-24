@@ -1525,7 +1525,7 @@ async function analyzeSheet(params) {
   const materials = grading.materials && typeof grading.materials === 'object' ? grading.materials : {};
   const rubric = {
     confidenceThreshold: grading.confidenceThreshold ?? 0.75,
-    rounding: grading.rounding ?? 0.5
+    rounding: grading.rounding ?? 1
   };
   const globalNotes = String(grading.notes || '');
   // 老师长期阅卷记忆前缀（全局「提示词管理」启用的 Markdown 文档拼成，由 startGrading 注入
