@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import PQueue from 'p-queue';
 import { pdf } from 'pdf-to-img';
+import sharp from 'sharp';
 import type {
   CreateProjectValidationResult,
   CreateProjectInput,
@@ -71,7 +72,7 @@ const SUPPORTED_IMPORT_EXTENSIONS = new Set([
   '.pdf',
 ]);
 
-const PDF_RENDER_SCALE = 2.5;
+const PDF_RENDER_SCALE = 1.65;
 const IMPORT_GROUP_CONCURRENCY = Math.min(
   4,
   Math.max(1, availableParallelism() - 1),
@@ -888,9 +889,11 @@ async function renderPdfToOriginalPages(
       renderedPageCount += 1;
       const targetPath = path.join(
         paperDir,
-        `${paperCode}_${String(nextPageIndex).padStart(2, '0')}.png`,
+        `${paperCode}_${String(nextPageIndex).padStart(2, '0')}.jpg`,
       );
-      await fs.writeFile(targetPath, imageBuffer);
+      await sharp(imageBuffer)
+        .jpeg({ quality: 86, mozjpeg: false })
+        .toFile(targetPath);
       writtenPaths.push(targetPath);
     }
   } catch (error) {

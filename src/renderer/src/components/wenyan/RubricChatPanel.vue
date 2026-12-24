@@ -17,12 +17,13 @@ const props = defineProps<{
   samplePaperIds?: string[];
 }>();
 
-defineEmits<{
+const emit = defineEmits<{
   (
     event: 'apply-suggestions',
     suggestions: WenyanRubricChatSuggestion[],
     edits?: WenyanAssistantEdits | null,
   ): void;
+  (event: 'updated'): void;
 }>();
 
 const router = useRouter();
@@ -41,7 +42,11 @@ function openFullWorkbench(): void {
       </n-button>
     </div>
     <div class="unified-sidebar-body">
-      <AgentChatWorkspace :project-id="projectId" compact />
+      <AgentChatWorkspace
+        :project-id="projectId"
+        compact
+        @updated="emit('updated')"
+      />
     </div>
   </div>
 </template>
@@ -51,8 +56,8 @@ function openFullWorkbench(): void {
   display: flex;
   flex-direction: column;
   height: 100%;
-  min-height: 520px;
-  gap: 8px;
+  min-height: 0;
+  gap: 6px;
 }
 
 .unified-sidebar-head {

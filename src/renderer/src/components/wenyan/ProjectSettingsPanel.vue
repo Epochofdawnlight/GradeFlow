@@ -62,6 +62,25 @@ const projectNameDraft = ref('');
 const settingsDraft = ref<SettingsDraft>(emptySettingsDraft());
 const draftProjectId = ref('');
 const saving = ref(false);
+const exportingBundle = ref<'full' | 'template' | ''>('');
+
+async function handleExportBundle(includePapers: boolean): Promise<void> {
+  if (!props.projectId || exportingBundle.value) return;
+  exportingBundle.value = includePapers ? 'full' : 'template';
+  try {
+    const res = await window.neuromark.projects.exportBundle(props.projectId, {
+      includePapers,
+    });
+    if (res.canceled || !res.outputPath) return;
+    message.success(
+      `已导出${includePapers ? '完整项目包' : '轻量模板包'}（不含本机 API 密钥），可直接发给其他老师导入。`,
+    );
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '导出项目包失败。');
+  } finally {
+    exportingBundle.value = '';
+  }
+}
 
 const dirty = computed(() => {
   const current = project.value;
@@ -219,6 +238,36 @@ function requestDeleteProject(): void {
 
         <div v-else class="settings-empty">
           未找到当前项目，请先在工作台顶部选择或新建考试项目。
+        </div>
+      </div>
+    </n-card>
+
+    <n-card class="surface-card settings-card">
+      <div class="settings-card-body">
+        <div class="settings-section-title">教师间协作 · 项目包传递（.gfproj）</div>
+        <div class="settings-section-copy">
+          把本项目一键打包发给同组老师（自动剔除 API 密钥）。完整包包含答卷原图与批阅结果；轻量模板包仅含评分细则、机读配置与名册，几十 KB 即可微信秒发。
+        </div>
+        <div class="settings-actions">
+          <n-button
+            size="small"
+            type="primary"
+            secondary
+            :loading="exportingBundle === 'full'"
+            :disabled="!project || Boolean(exportingBundle)"
+            @click="handleExportBundle(true)"
+          >
+            导出完整项目包（含答卷）
+          </n-button>
+          <n-button
+            size="small"
+            secondary
+            :loading="exportingBundle === 'template'"
+            :disabled="!project || Boolean(exportingBundle)"
+            @click="handleExportBundle(false)"
+          >
+            导出轻量模板包（仅细则/配置）
+          </n-button>
         </div>
       </div>
     </n-card>

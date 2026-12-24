@@ -24,6 +24,7 @@ import {
   NAlert,
   NButton,
   NCard,
+  NCheckbox,
   NEmpty,
   NModal,
   NRadio,
@@ -759,19 +760,24 @@ function handleAppearanceChanged(): void {
   });
 }
 
+const includeFeedbackName = ref(false);
+
 async function handleExportDiagnosticCards(): Promise<void> {
   if (!props.projectId || exportCardsLoading.value) return;
   exportCardsLoading.value = true;
   try {
-    const res = await window.neuromark.wenyan.exportDiagnosticCardsPdf(props.projectId);
+    const res = await window.neuromark.wenyan.exportDiagnosticCardsPdf(
+      props.projectId,
+      { includeStudentName: includeFeedbackName.value },
+    );
     if (res.canceled || !res.outputPath) return;
     message.success(
-      `已导出 ${res.cardCount} 张学生诊断卡（10生一页，共 ${res.pageCount} 页 A4）。`,
+      `已导出 ${res.cardCount} 名学生的班级反馈表（横向 A4，共 ${res.pageCount} 页）。`,
     );
     await window.neuromark.app.openPath(res.outputPath);
   } catch (error) {
     message.error(
-      error instanceof Error ? error.message : '导出学生诊断卡失败。',
+      error instanceof Error ? error.message : '导出班级反馈表失败。',
     );
   } finally {
     exportCardsLoading.value = false;
@@ -807,6 +813,13 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="analytics-hero-actions">
+          <n-checkbox
+            v-model:checked="includeFeedbackName"
+            size="small"
+            style="margin-right: 4px"
+          >
+            反馈表含姓名
+          </n-checkbox>
           <n-button
             type="primary"
             secondary
@@ -814,7 +827,7 @@ onBeforeUnmount(() => {
             :disabled="!projectId || !hasGradedResults"
             @click="handleExportDiagnosticCards"
           >
-            学生诊断卡 (10生/A4)
+            班级反馈表 PDF (横向A4)
           </n-button>
           <n-button
             type="primary"

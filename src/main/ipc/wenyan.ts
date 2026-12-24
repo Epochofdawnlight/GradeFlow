@@ -429,8 +429,14 @@ export function registerWenyanIpc(services: ServiceBundle): void {
       reviewQuestionScoreSchema.parse(payload),
     ),
   );
-  ipcMain.handle('wenyan:export-diagnostic-cards-pdf', (_event, projectId) =>
-    services.wenyan.exportDiagnosticCardsPdf(projectIdSchema.parse(projectId)),
+  ipcMain.handle(
+    'wenyan:export-diagnostic-cards-pdf',
+    (_event, projectId, options?: { includeStudentName?: boolean }) =>
+      services.wenyan.exportDiagnosticCardsPdf(
+        projectIdSchema.parse(projectId),
+        undefined,
+        options,
+      ),
   );
   ipcMain.handle('wenyan:import-roster', (_event, projectId, payload) =>
     services.wenyan.importRoster(

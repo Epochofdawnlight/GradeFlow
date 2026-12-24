@@ -296,17 +296,17 @@
     if (recD.length - pD.length >= 4 && pD.length <= 3) {
       return null;
     }
-    // 尾部片段：OCR 漏掉前导数字/把班级、字母混进学号（36->0436, D20231->0231,
-    // 5024->0524 的尾部 24, 0122->0122 等）。至少 2 位共同尾串。
+    // 尾部片段：OCR 漏掉前导数字/学生只写 1–2 位座号（如 5->0105, 33->0133, 36->0436）。
+    const recPad2 = recD.length === 1 ? '0' + recD : recD;
     let suffix = 0;
-    const maxSuffix = Math.min(recD.length, pD.length);
-    while (suffix < maxSuffix && recD[recD.length - 1 - suffix] === pD[pD.length - 1 - suffix]) suffix++;
+    const maxSuffix = Math.min(recPad2.length, pD.length);
+    while (suffix < maxSuffix && recPad2[recPad2.length - 1 - suffix] === pD[pD.length - 1 - suffix]) suffix++;
     if (suffix >= 2) {
-      let score = suffix >= 3 ? 62 : 50;
-      let reason = '学号尾部 ' + recD.slice(-suffix) + ' 一致';
-      if (pD.endsWith(recD) || recD.endsWith(pD)) {
-        score += 8;
-        reason = '学号片段一致（' + recD + ' → ' + pD + '）';
+      let score = suffix >= 3 ? 62 : 52;
+      let reason = '学号尾部 ' + recPad2.slice(-suffix) + ' 一致';
+      if (pD.endsWith(recPad2) || recPad2.endsWith(pD)) {
+        score += 10;
+        reason = '座号/尾号一致（' + recD + ' → ' + pD + '）';
       }
       return { kind: 'fragment', score, suffix, reasons: [reason] };
     }
@@ -348,6 +348,44 @@
       if (!recClsKnown || !pk) return 'unknown';
       return pk === recClsKnown ? 'match' : 'mismatch';
     };
+
+    // 0.5) 短学号（1–2 位座号，如 33 / 5）+ 识别出班级（如 1班）→ 自动补全为两位班号+两位座号（0133 / 0105）
+    const recDigitsOnly = idDigits(recId);
+    if (recDigitsOnly.length >= 1 && recDigitsOnly.length <= 2 && recClsKnown) {
+      const clsNum = Number(recClsKnown.replace(/班$/, ''));
+      if (Number.isFinite(clsNum) && clsNum > 0) {
+        const seat2 = recDigitsOnly.padStart(2, '0');
+        const candIds = new Set([
+          String(clsNum).padStart(2, '0') + seat2,
+          String(clsNum) + seat2,
+        ]);
+        const seatHits = list.filter(
+          (p) => candIds.has(idDigits(p.studentId)) && classRel(p) === 'match',
+        );
+        if (seatHits.length === 1) {
+          const hit = seatHits[0];
+          const ns = nameScore(recName, hit.studentName);
+          if (ns >= 1 || !recName) {
+            const reasons = [
+              `班号+座号补全（${recClsKnown} ${recDigitsOnly}→${hit.studentId}）`,
+              ns >= 3 ? '姓名一致' : ns >= 1 ? '姓名相近' : '',
+            ].filter(Boolean);
+            return {
+              studentId: hit.studentId,
+              studentName: hit.studentName,
+              kind: 'id_class_seat',
+              confidence: 'auto',
+              autoLink: true,
+              statusHint: '学号匹配',
+              reasons,
+              ambiguous: 0,
+              candidates: [{ studentId: hit.studentId, studentName: hit.studentName, className: hit.className || '', reasons }],
+              exactId: true,
+            };
+          }
+        }
+      }
+    }
 
     // 1) 学号精确命中：学号是主键，但需要班级/姓名/相近姓名来支撑“姓名 OCR 不符”的自动关联。
     const exactHits = [];

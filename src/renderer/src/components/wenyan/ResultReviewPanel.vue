@@ -1910,6 +1910,10 @@ async function openExportedFile(): Promise<void> {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  flex-direction: column;
   gap: 10px;
   min-width: 0;
   max-width: 100%;

@@ -8,6 +8,7 @@ export interface StudentDiagnosticCard {
   className: string;
   studentId: string;
   paperCode: string;
+  idUncertain?: boolean;
   totalScore: number;
   fullScore: number;
   objectiveScore: number;
@@ -56,11 +57,11 @@ export function buildStudentDiagnosticCards(input: {
     const data = res?.finalResult ?? res?.modelResult;
     if (!data) continue;
 
-    const studentName =
-      String(data.studentInfo?.name ?? '').trim() ||
-      String(paper.paperCode || paper.id);
+    const rawName = String(data.studentInfo?.name ?? '').trim();
+    const studentName = rawName || String(paper.paperCode || paper.id);
     const className = String(data.studentInfo?.className ?? '').trim();
     const studentId = String(data.studentInfo?.studentId ?? '').trim();
+    const idUncertain = !studentId;
 
     let objectiveScore = 0;
     let objectiveFull = 0;
@@ -81,17 +82,25 @@ export function buildStudentDiagnosticCards(input: {
       } else {
         const missed = (row.scoreBreakdown ?? [])
           .filter((b) => Number(b.score) < Number(b.maxScore))
-          .map((b) => cleanBriefNote(b.criterion, 16))
+          .map((b) => cleanBriefNote(b.criterion, 22))
           .filter(Boolean);
         const rawNote =
           String(row.teacherNote ?? '').trim() ||
-          (missed.length ? `欠:${missed.slice(0, 2).join('、')}` : '') ||
-          String(row.reasoning ?? '').trim();
+          String(row.reasoning ?? '').trim() ||
+          (missed.length ? `欠：${missed.slice(0, 3).join('；')}` : '');
+        const isBlank =
+          score <= 1e-6 &&
+          (!String(row.studentAnswer ?? '').trim() || /未作答|空白/.test(rawNote));
         subjectiveItems.push({
           qid: String(row.questionId),
           score: Math.round(score * 100) / 100,
           maxScore: Math.round(maxScore * 100) / 100,
-          note: score >= maxScore - 1e-6 ? '满分' : cleanBriefNote(rawNote, 36),
+          note:
+            score >= maxScore - 1e-6
+              ? '满分'
+              : isBlank
+                ? '整题未作答'
+                : cleanBriefNote(rawNote, 68),
         });
       }
     }
@@ -101,6 +110,7 @@ export function buildStudentDiagnosticCards(input: {
       className,
       studentId,
       paperCode: paper.paperCode,
+      idUncertain,
       totalScore: Math.round((Number(data.totalScore) || 0) * 100) / 100,
       fullScore: Math.round(fullScore * 100) / 100,
       objectiveScore: Math.round(objectiveScore * 100) / 100,
@@ -109,6 +119,20 @@ export function buildStudentDiagnosticCards(input: {
       subjectiveItems,
     });
   }
+
+  cards.sort((a, b) => {
+    const clsCmp = (a.className || '未分班').localeCompare(
+      b.className || '未分班',
+      'zh-CN',
+      { numeric: true },
+    );
+    if (clsCmp !== 0) return clsCmp;
+    return (a.studentId || a.paperCode).localeCompare(
+      b.studentId || b.paperCode,
+      'zh-CN',
+      { numeric: true },
+    );
+  });
 
   const classAvgTotal = cards.length
     ? Math.round(
@@ -121,284 +145,277 @@ export function buildStudentDiagnosticCards(input: {
 }
 
 /**
- * 生成 10 生一页 A4（2 列 × 5 行，带虚线裁切框）的省纸学生诊断卡 HTML。
- * 每张卡片约 95mm × 54mm，字号 6.5pt–8.5pt，确保一页严控 10 张不溢出。
+ * 渲染「横向 A4 班级高密度汇总反馈表」HTML：
+ * - 按班级分页，默认仅显示学号（保护隐私），支持通过 `includeStudentName: true` 勾选显示姓名；
+ * - 每页约 12 名学生，列含：学号（+可选姓名）、选择总分、各主观大题（得分 + 简明扣分原评摘录）。
  */
-export function buildDiagnosticCardsHtml(input: {
+export function renderDiagnosticCardsHtml(input: {
   projectName: string;
   cards: StudentDiagnosticCard[];
   classAvgTotal: number;
   fullTotal: number;
+  includeStudentName?: boolean;
+  absentByClass?: Record<string, string[]>;
 }): string {
-  const CARDS_PER_PAGE = 10;
-  const pages: StudentDiagnosticCard[][] = [];
-  for (let i = 0; i < input.cards.length; i += CARDS_PER_PAGE) {
-    pages.push(input.cards.slice(i, i + CARDS_PER_PAGE));
+  const showName = Boolean(input.includeStudentName);
+  const generatedAt = new Date().toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  // 收集全部主观题列头
+  const subjMap = new Map<string, number>();
+  let hasObjective = false;
+  for (const card of input.cards) {
+    if (card.objectiveFull > 0) hasObjective = true;
+    for (const s of card.subjectiveItems) {
+      if (!subjMap.has(s.qid)) {
+        subjMap.set(s.qid, s.maxScore);
+      }
+    }
+  }
+  const subjCols = Array.from(subjMap.entries()).map(([qid, maxScore]) => ({
+    qid,
+    maxScore,
+  }));
+
+  // 按班级分组
+  const groups = new Map<string, StudentDiagnosticCard[]>();
+  for (const card of input.cards) {
+    const key = card.className || '未分班';
+    const arr = groups.get(key) ?? [];
+    arr.push(card);
+    groups.set(key, arr);
   }
 
-  const dateStr = new Date().toLocaleDateString('zh-CN');
+  const ROWS_PER_PAGE = 12;
+  const pagesHtml: string[] = [];
 
-  const renderCard = (card: StudentDiagnosticCard): string => {
-    const omrLine =
-      card.objectiveFull > 0
-        ? `<div class="card-omr">
-            <span class="lbl">客观</span>
-            <span class="num">${card.objectiveScore}/${card.objectiveFull}</span>
-            <span class="omr-wrong">${
-              card.objectiveWrongQids.length
-                ? `错题：${escapeHtml(card.objectiveWrongQids.slice(0, 12).join('、'))}${card.objectiveWrongQids.length > 12 ? '…' : ''}`
-                : '全对'
-            }</span>
-          </div>`
-        : '';
+  for (const [clsName, clsCards] of groups.entries()) {
+    const totalClsPages = Math.max(1, Math.ceil(clsCards.length / ROWS_PER_PAGE));
+    const absentIds = input.absentByClass?.[clsName] ?? [];
+    const uncertainCount = clsCards.filter((c) => c.idUncertain).length;
 
-    const subLines = card.subjectiveItems
-      .map(
-        (s) => `<div class="sub-row">
-          <span class="sub-qid">${escapeHtml(s.qid)}</span>
-          <span class="sub-score">${s.score}/${s.maxScore}</span>
-          <span class="sub-note">${escapeHtml(s.note)}</span>
-        </div>`,
-      )
-      .join('');
+    for (let p = 0; p < totalClsPages; p += 1) {
+      const slice = clsCards.slice(p * ROWS_PER_PAGE, (p + 1) * ROWS_PER_PAGE);
+      const rowsHtml = slice
+        .map((card) => {
+          const itemByQid = new Map(card.subjectiveItems.map((s) => [s.qid, s]));
+          const idDisplay = card.studentId
+            ? escapeHtml(card.studentId)
+            : `${escapeHtml(card.paperCode)}*`;
 
-    return `<article class="diag-card">
-      <header class="card-head">
-        <div class="card-who">
-          <span class="card-name">${escapeHtml(card.studentName)}</span>
-          ${card.className ? `<span class="card-meta">${escapeHtml(card.className)}</span>` : ''}
-          ${card.studentId ? `<span class="card-meta">${escapeHtml(card.studentId)}</span>` : ''}
-        </div>
-        <div class="card-total">
-          <span class="total-val">${card.totalScore}</span><span class="total-full">/${card.fullScore}</span>
-          <span class="total-avg">均${input.classAvgTotal}</span>
-        </div>
-      </header>
-      ${omrLine}
-      <div class="card-sub">${subLines || '<div class="sub-empty">无主观题明细</div>'}</div>
-      <footer class="card-foot">
-        <span>${escapeHtml(input.projectName)}</span>
-        <span>${escapeHtml(dateStr)}</span>
-      </footer>
-    </article>`;
-  };
+          const subjTds = subjCols
+            .map((col) => {
+              const item = itemByQid.get(col.qid);
+              if (!item) return `<td class="cell-subj">—</td>`;
+              if (item.score >= item.maxScore - 1e-6) {
+                return `<td class="cell-subj cell-full"><strong>${item.score}分</strong>（满分）</td>`;
+              }
+              const notePart = item.note ? `；${escapeHtml(item.note)}` : '';
+              return `<td class="cell-subj"><strong>${item.score}分</strong>${notePart}</td>`;
+            })
+            .join('');
 
-  const pageBlocks = pages
-    .map((chunk, pageIdx) => {
-      const padded = [...chunk];
-      while (padded.length < CARDS_PER_PAGE) {
-        padded.push(null as unknown as StudentDiagnosticCard);
-      }
-      const cells = padded
-        .map((c) => (c ? renderCard(c) : '<div class="diag-card is-blank"></div>'))
+          return `<tr>
+            <td class="cell-id">${idDisplay}</td>
+            ${showName ? `<td class="cell-name">${escapeHtml(card.studentName)}</td>` : ''}
+            ${hasObjective ? `<td class="cell-num">${card.objectiveScore}</td>` : ''}
+            <td class="cell-num cell-total">${card.totalScore}</td>
+            ${subjTds}
+          </tr>`;
+        })
+        .join('\n');
+
+      const headerSubjThs = subjCols
+        .map(
+          (col) =>
+            `<th class="th-subj">第 ${escapeHtml(col.qid)} 题 / ${col.maxScore}</th>`,
+        )
         .join('');
-      return `<section class="a4-page${pageIdx < pages.length - 1 ? ' page-break' : ''}">${cells}</section>`;
-    })
-    .join('');
+
+      const footerNotes: string[] = [
+        `生成：${generatedAt} | 范围：${escapeHtml(input.projectName)} · ${escapeHtml(clsName)}`,
+        `本班实考 ${clsCards.length} 人${absentIds.length ? `；缺考/未匹配 ${absentIds.length} 人` : ''}${uncertainCount ? `；待核对学号 ${uncertainCount} 人` : ''}`,
+      ];
+      if (absentIds.length) {
+        footerNotes.push(`缺考学号：${escapeHtml(absentIds.slice(0, 24).join('、'))}`);
+      }
+      footerNotes.push('大题为原评摘录，完整评价见后台。 * 学号待核对');
+
+      pagesHtml.push(`<section class="sheet-page">
+        <header class="sheet-header">
+          <div>
+            <div class="sheet-title">${escapeHtml(input.projectName)} · ${escapeHtml(clsName)}</div>
+            <div class="sheet-sub">${escapeHtml(clsName)} | ${clsCards.length} 人</div>
+          </div>
+          <div class="sheet-page-no">第 ${p + 1} / ${totalClsPages} 页</div>
+        </header>
+        <table class="feedback-table">
+          <thead>
+            <tr>
+              <th class="th-id">学号</th>
+              ${showName ? '<th class="th-name">姓名</th>' : ''}
+              ${hasObjective ? '<th class="th-num">选择<br/>总分</th>' : ''}
+              <th class="th-num">总分</th>
+              ${headerSubjThs}
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+        <footer class="sheet-footer">
+          ${footerNotes.map((line) => `<div>${line}</div>`).join('')}
+        </footer>
+      </section>`);
+    }
+  }
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>${escapeHtml(input.projectName)} - 学生诊断卡（10生一页A4）</title>
+<title>${escapeHtml(input.projectName)} - 班级成绩与失分反馈表</title>
 <style>
-  @page {
-    size: A4 portrait;
-    margin: 0;
-  }
-  * {
-    box-sizing: border-box;
+  @page { size: A4 landscape; margin: 7mm 8mm; }
+  * { box-sizing: border-box; }
+  html, body {
     margin: 0;
     padding: 0;
-  }
-  body {
     background: #ffffff;
-    color: #0f172a;
-    font-family: "SimSun", "Songti SC", "Noto Serif CJK SC", serif;
+    color: #111827;
+    font-family: "SimSun", "Songti SC", "Microsoft YaHei", "PingFang SC", sans-serif;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  .a4-page {
-    width: 210mm;
-    height: 297mm;
-    padding: 6.5mm 7.5mm;
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    grid-template-rows: repeat(5, 1fr);
-    gap: 2.8mm 3.6mm;
-    overflow: hidden;
-  }
-  .page-break {
+  .sheet-page {
+    width: 281mm;
+    min-height: 192mm;
+    display: flex;
+    flex-direction: column;
     page-break-after: always;
     break-after: page;
   }
-  .diag-card {
-    display: flex;
-    flex-direction: column;
-    border: 0.6pt dashed #94a3b8;
-    border-radius: 1.5mm;
-    padding: 2mm 2.6mm 1.5mm;
-    overflow: hidden;
-    background: #ffffff;
+  .sheet-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
   }
-  .diag-card.is-blank {
-    border-color: transparent;
-  }
-  .card-head {
+  .sheet-header {
     display: flex;
-    align-items: baseline;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: 2mm;
-    padding-bottom: 1mm;
-    border-bottom: 0.6pt solid #334155;
-    margin-bottom: 1mm;
+    margin-bottom: 3mm;
+    padding-bottom: 1.5mm;
+    border-bottom: 1.2pt solid #111827;
   }
-  .card-who {
-    display: flex;
-    align-items: baseline;
-    gap: 1.5mm;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .card-name {
+  .sheet-title {
     font-family: "SimHei", "Microsoft YaHei", sans-serif;
-    font-size: 8.8pt;
-    font-weight: 700;
+    font-size: 13pt;
+    font-weight: 800;
     color: #0f172a;
   }
-  .card-meta {
-    font-size: 6.5pt;
-    color: #475569;
+  .sheet-sub {
+    font-size: 8.5pt;
+    color: #374151;
+    margin-top: 0.8mm;
   }
-  .card-total {
-    white-space: nowrap;
+  .sheet-page-no {
+    font-size: 8.5pt;
+    color: #374151;
+  }
+  .feedback-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 7.6pt;
+    line-height: 1.38;
+  }
+  .feedback-table th,
+  .feedback-table td {
+    border: 0.6pt solid #374151;
+    padding: 1.6mm 2mm;
+    vertical-align: top;
+    word-break: break-word;
+  }
+  .feedback-table th {
+    background: #f3f4f6;
+    font-family: "SimHei", "Microsoft YaHei", sans-serif;
+    font-weight: 700;
+    text-align: left;
+    color: #111827;
+  }
+  .th-id { width: 17mm; }
+  .th-name { width: 18mm; }
+  .th-num { width: 13mm; text-align: center !important; }
+  .cell-id {
     font-family: "Times New Roman", "SimSun", serif;
-  }
-  .total-val {
-    font-size: 9.5pt;
     font-weight: 700;
-    color: #0f172a;
-  }
-  .total-full {
-    font-size: 6.8pt;
-    color: #475569;
-  }
-  .total-avg {
-    margin-left: 1.5mm;
-    font-family: "SimSun", serif;
-    font-size: 6.3pt;
-    color: #64748b;
-  }
-  .card-omr {
-    display: flex;
-    align-items: baseline;
-    gap: 1.5mm;
-    font-size: 6.6pt;
-    line-height: 1.3;
-    padding-bottom: 0.8mm;
-    margin-bottom: 0.8mm;
-    border-bottom: 0.4pt dotted #cbd5e1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .card-omr .lbl {
-    font-family: "SimHei", "Microsoft YaHei", sans-serif;
-    font-weight: 700;
-    color: #334155;
-  }
-  .card-omr .num {
-    font-family: "Times New Roman", serif;
-    font-weight: 700;
-  }
-  .card-omr .omr-wrong {
-    color: #b91c1c;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .card-sub {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 0.6mm;
-    overflow: hidden;
-  }
-  .sub-row {
-    display: grid;
-    grid-template-columns: 11mm 10.5mm minmax(0, 1fr);
-    gap: 1mm;
-    align-items: baseline;
-    font-size: 6.6pt;
-    line-height: 1.28;
-  }
-  .sub-qid {
-    font-family: "SimHei", "Microsoft YaHei", sans-serif;
-    font-weight: 700;
-    color: #1e293b;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .sub-score {
-    font-family: "Times New Roman", serif;
-    font-weight: 700;
-    color: #0f172a;
     white-space: nowrap;
   }
-  .sub-note {
-    color: #334155;
-    overflow: hidden;
+  .cell-name {
     white-space: nowrap;
-    text-overflow: ellipsis;
+    font-weight: 600;
   }
-  .sub-empty {
-    font-size: 6.5pt;
-    color: #94a3b8;
+  .cell-num {
+    font-family: "Times New Roman", "SimSun", serif;
+    text-align: center;
+    font-weight: 600;
   }
-  .card-foot {
+  .cell-total {
+    font-weight: 800;
+  }
+  .cell-full {
+    color: #065f46;
+  }
+  .sheet-footer {
     margin-top: auto;
-    padding-top: 0.7mm;
-    display: flex;
-    justify-content: space-between;
-    font-size: 5.8pt;
-    color: #94a3b8;
-    white-space: nowrap;
-    overflow: hidden;
+    padding-top: 2.5mm;
+    font-size: 7pt;
+    line-height: 1.45;
+    color: #4b5563;
   }
 </style>
 </head>
 <body>
-${pageBlocks}
+${pagesHtml.join('\n')}
 </body>
 </html>`;
 }
+
+export const buildDiagnosticCardsHtml = renderDiagnosticCardsHtml;
 
 export async function exportDiagnosticCardsPdf(input: {
   projectName: string;
   papers: PaperRecord[];
   results: ResultRecord[];
   outputPath: string;
+  includeStudentName?: boolean;
 }): Promise<{ outputPath: string; cardCount: number; pageCount: number }> {
   const { cards, classAvgTotal, fullTotal } = buildStudentDiagnosticCards({
     papers: input.papers,
     results: input.results,
   });
   if (!cards.length) {
-    throw new Error('当前项目还没有已完成的批阅结果，无法导出学生诊断卡。');
+    throw new Error('当前项目还没有已批阅的答卷结果，无法导出班级反馈表。');
   }
 
-  const html = buildDiagnosticCardsHtml({
+  const html = renderDiagnosticCardsHtml({
     projectName: input.projectName,
     cards,
     classAvgTotal,
     fullTotal,
+    includeStudentName: input.includeStudentName,
   });
 
   const win = new BrowserWindow({
     show: false,
-    width: 794,
-    height: 1123,
+    width: 1123,
+    height: 794,
     webPreferences: {
       sandbox: true,
       javascript: false,
@@ -406,23 +423,26 @@ export async function exportDiagnosticCardsPdf(input: {
   });
 
   try {
-    await win.loadURL(
-      `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
-    );
+    const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+    await win.loadURL(dataUrl);
     const pdfBuffer = await win.webContents.printToPDF({
       pageSize: 'A4',
-      landscape: false,
+      landscape: true,
       printBackground: true,
-      margins: {
-        marginType: 'none',
-      },
+      margins: { top: 0.25, bottom: 0.25, left: 0.25, right: 0.25 },
     });
     await fs.mkdir(path.dirname(input.outputPath), { recursive: true });
     await fs.writeFile(input.outputPath, pdfBuffer);
+    const classSet = new Set(cards.map((c) => c.className || '未分班'));
+    let pageCount = 0;
+    for (const cls of classSet) {
+      const cnt = cards.filter((c) => (c.className || '未分班') === cls).length;
+      pageCount += Math.max(1, Math.ceil(cnt / 12));
+    }
     return {
       outputPath: input.outputPath,
       cardCount: cards.length,
-      pageCount: Math.ceil(cards.length / 10),
+      pageCount,
     };
   } finally {
     if (!win.isDestroyed()) {

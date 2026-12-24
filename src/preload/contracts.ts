@@ -1040,6 +1040,8 @@ export interface WenyanOmrBox {
 export interface WenyanOmrBlock extends WenyanOmrRegion {
   id?: string;
   questionCount?: number;
+  /** 可选自定义题号列表（用于语文等非连续、穿插在主观题间的选择题，如 ["1","2","3"] 或 ["6","7","10"]）；省略时按顺延编号。 */
+  questionNumbers?: string[];
   columns?: number;
   optionCount?: number;
   /**
@@ -1662,6 +1664,11 @@ export interface NeuromarkApi {
     list: () => Promise<ProjectMeta[]>;
     getDetail: (projectId: string) => Promise<ProjectDetail>;
     delete: (projectId: string) => Promise<void>;
+    exportBundle: (
+      projectId: string,
+      options?: { includePapers?: boolean },
+    ) => Promise<{ outputPath: string; canceled?: boolean; fileCount: number }>;
+    importBundle: () => Promise<{ project: ProjectMeta | null; canceled?: boolean }>;
     updateName: (projectId: string, name: string) => Promise<ProjectMeta>;
     removePaper: (projectId: string, paperId: string) => Promise<ProjectDetail>;
     importOriginalImages: (
@@ -1879,9 +1886,10 @@ export interface NeuromarkApi {
         isAnchor?: boolean;
       },
     ) => Promise<ResultRecord>;
-    /** v0.5.0 导出 10 生一页 A4 省纸学生诊断卡 PDF。 */
+    /** v0.8.0 导出横向 A4 班级成绩与失分反馈表 PDF（默认仅显示学号，可勾选含姓名）。 */
     exportDiagnosticCardsPdf: (
       projectId: string,
+      options?: { includeStudentName?: boolean },
     ) => Promise<{
       outputPath: string;
       cardCount: number;

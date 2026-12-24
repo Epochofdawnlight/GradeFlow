@@ -77,7 +77,7 @@ function makeStudent(idx: number): { paper: PaperRecord; result: ResultRecord } 
 }
 
 describe('v0.5.0 10-per-A4 diagnostic cards & error cluster report', () => {
-  it('lays out 23 students into exactly 3 A4 pages (10 cards per page)', () => {
+  it('renders 23 students into landscape A4 class feedback tables (ID-only by default, optional name)', () => {
     const items = Array.from({ length: 23 }, (_, i) => makeStudent(i + 1));
     const { cards, classAvgTotal, fullTotal } = buildStudentDiagnosticCards({
       papers: items.map((x) => x.paper),
@@ -86,18 +86,31 @@ describe('v0.5.0 10-per-A4 diagnostic cards & error cluster report', () => {
     expect(cards).toHaveLength(23);
     expect(fullTotal).toBe(8);
 
-    const html = buildDiagnosticCardsHtml({
+    // 默认仅显示学号（保护隐私），12 人/页 -> 23 人排 2 页横向 A4
+    const htmlNoName = buildDiagnosticCardsHtml({
       projectName: '高一历史周练',
       cards,
       classAvgTotal,
       fullTotal,
     });
-    const pageMatches = html.match(/class="a4-page/g) ?? [];
-    expect(pageMatches).toHaveLength(3);
-    expect(html).toContain('grid-template-columns: repeat(2, 1fr)');
-    expect(html).toContain('grid-template-rows: repeat(5, 1fr)');
-    expect(html).toContain('学生1');
-    expect(html).toContain('学生23');
+    const pageMatches = htmlNoName.match(/class="sheet-page"/g) ?? [];
+    expect(pageMatches).toHaveLength(2);
+    expect(htmlNoName).toContain('size: A4 landscape');
+    expect(htmlNoName).not.toContain('<th class="th-name">姓名</th>');
+    expect(htmlNoName).toContain('20261');
+    expect(htmlNoName).toContain('202623');
+
+    // 勾选含姓名后显示姓名列
+    const htmlWithName = buildDiagnosticCardsHtml({
+      projectName: '高一历史周练',
+      cards,
+      classAvgTotal,
+      fullTotal,
+      includeStudentName: true,
+    });
+    expect(htmlWithName).toContain('<th class="th-name">姓名</th>');
+    expect(htmlWithName).toContain('学生1');
+    expect(htmlWithName).toContain('学生23');
   });
 
   it('aggregates error clusters and anonymized low/high samples for lecture report', () => {

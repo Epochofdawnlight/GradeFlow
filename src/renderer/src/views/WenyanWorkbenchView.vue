@@ -47,7 +47,6 @@ import ImportEntitiesModal from '@/components/wenyan/ImportEntitiesModal.vue';
 import OmrGridTuneModal from '@/components/wenyan/OmrGridTuneModal.vue';
 import OmrWorkspace from '@/components/wenyan/OmrWorkspace.vue';
 import PaperManagementPanel from '@/components/wenyan/PaperManagementPanel.vue';
-import PaperManagerModal from '@/components/wenyan/PaperManagerModal.vue';
 import ProjectAnalyticsPanel from '@/components/wenyan/ProjectAnalyticsPanel.vue';
 import ProjectSettingsPanel from '@/components/wenyan/ProjectSettingsPanel.vue';
 import RegionCanvas from '@/components/wenyan/RegionCanvas.vue';
@@ -120,6 +119,7 @@ const WORKBENCH_TAB_ITEMS: Array<{
 ];
 const topBarMounted = ref(false);
 const rosterSideCollapsed = ref(false);
+const taskPopoverOpen = ref(false);
 function parseWorkbenchTab(raw: unknown): WorkbenchTab | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   return typeof value === 'string' &&
@@ -4742,6 +4742,22 @@ onBeforeRouteLeave(async () => {
   return true;
 });
 
+/** 侧栏或独立阅卷助手修改题目/评分细则/配置后，立即把最新配置回填到右侧编辑器。 */
+function handleSidebarAgentUpdated(): void {
+  const latest = wenyan.state?.config;
+  if (!latest) return;
+  configDraft.value = configToInput(latest);
+  configDirty.value = false;
+}
+
+watch(
+  () => wenyan.state?.config,
+  (nextConfig) => {
+    if (!nextConfig || configDirty.value) return;
+    configDraft.value = configToInput(nextConfig);
+  },
+);
+
 onMounted(async () => {
   topBarMounted.value = true;
   await projectsStore.bootstrap();
@@ -4825,6 +4841,19 @@ onBeforeUnmount(() => {
     </Teleport>
 
     <Teleport v-if="topBarMounted" to="#top-bar-right">
+      <button
+        v-if="currentTaskJob"
+        type="button"
+        class="top-task-pill"
+        :title="`${currentTaskJob.summary || '后台任务'}（点击展开暂停/详情）`"
+        @click="taskPopoverOpen = !taskPopoverOpen"
+      >
+        <span class="top-task-dot" aria-hidden="true" />
+        <span>
+          {{ currentTaskJob.completed ?? 0 }}/{{ currentTaskJob.total ?? 0 }}
+        </span>
+        <span>{{ taskPopoverOpen ? '▴' : '▾' }}</span>
+      </button>
       <n-button
         size="small"
         quaternary
@@ -4890,22 +4919,22 @@ onBeforeUnmount(() => {
     </template>
 
     <template v-else>
-      <!-- 第十轮：任务坞放在页签外层（所有页签可见、sticky）；与页签同处一个非 grid 容器以便 sticky 生效。 -->
-      <div
-        class="workbench-body"
-        :class="{ 'has-task-dock': Boolean(currentTaskJob) }"
-      >
-        <TaskDock
-          v-if="currentTaskJob"
-          :job="currentTaskJob"
-          :items="taskItems"
-          :busy="taskDockBusy"
-          @pause="handleTaskPause('now')"
-          @pause-after="handleTaskPause('after-current')"
-          @resume="handleTaskResumeClick()"
-          @regrade="handleTaskRegrade()"
-          @cancel="handleTaskCancel()"
-        />
+      <div class="workbench-body">
+        <div
+          v-if="currentTaskJob && taskPopoverOpen"
+          class="task-dock-popover"
+        >
+          <TaskDock
+            :job="currentTaskJob"
+            :items="taskItems"
+            :busy="taskDockBusy"
+            @pause="handleTaskPause('now')"
+            @pause-after="handleTaskPause('after-current')"
+            @resume="handleTaskResumeClick()"
+            @regrade="handleTaskRegrade()"
+            @cancel="handleTaskCancel()"
+          />
+        </div>
         <div class="workbench-stage">
         <div v-if="activeTab === 'settings'" class="tab-pane-scroll">
           <div class="tab-content project-settings-tab">
@@ -6101,6 +6130,7 @@ onBeforeUnmount(() => {
                   :project-id="wenyan.projectId"
                   :disabled="wenyan.generating || wenyan.savingConfig"
                   @apply-suggestions="handleApplyRubricSuggestions"
+                  @updated="handleSidebarAgentUpdated"
                 />
               </div>
 
@@ -6422,14 +6452,6 @@ onBeforeUnmount(() => {
       @imported="handleImported"
     />
 
-    <PaperManagerModal
-      :show="showPaperManager"
-      :project-id="wenyan.projectId"
-      :papers="paperManagerItems"
-      @update:show="showPaperManager = $event"
-      @deleted="handlePapersDeleted"
-    />
-
     <!-- 第十轮：继续任务前的变更确认弹窗（snapshot / regrade / 取消）。 -->
     <ResumeTaskDialog
       :show="resumeDialogShow"
@@ -6458,6 +6480,40 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.top-task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--accent-rgb, 14, 122, 124), 0.3);
+  background: rgba(var(--accent-rgb, 14, 122, 124), 0.1);
+  color: var(--accent-ink, #0f5661);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.top-task-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #0e7a7c);
+}
+
+.task-dock-popover {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  z-index: 65;
+  width: min(680px, calc(100vw - 32px));
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.18);
+  border-radius: 16px;
 }
 
 .workbench-header {
@@ -6612,15 +6668,35 @@ onBeforeUnmount(() => {
   overflow-x: hidden;
 }
 
-/* 名册识别左右分栏：左侧 65% 突出身份区框选画布，右侧 35% 可折叠名册核对 */
+/* 名册识别左右分栏：小屏优先把最大空间让给身份区框选画布 */
 .roster-split-layout {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 390px;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 10px;
   overflow: hidden;
+}
+
+@media (max-width: 1440px) {
+  .roster-split-layout {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+
+  .roster-identity-main .identity-grid {
+    grid-template-columns: minmax(0, 1fr) 210px;
+    gap: 8px;
+  }
+
+  .roster-identity-main .region-apply-hint,
+  .trial-model-bar .pane-model-hint {
+    display: none;
+  }
+
+  .trial-model-bar {
+    padding: 4px 10px;
+  }
 }
 
 .roster-split-layout.is-roster-collapsed {

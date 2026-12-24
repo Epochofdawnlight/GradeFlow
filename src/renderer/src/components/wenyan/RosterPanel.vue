@@ -12,6 +12,7 @@ import {
 } from 'naive-ui';
 import type { WenyanRosterState, WenyanRosterStudent } from '@preload/contracts';
 import { useWenyanStore } from '@/stores/wenyan';
+import { formatPaperDisplay } from '@/utils/paperDisplay';
 
 const props = defineProps<{
   projectId: string;
@@ -523,8 +524,10 @@ function absentLabel(student: WenyanRosterStudent): string {
             class="roster-card-row"
           >
             <div class="roster-card-top">
-              <div class="roster-paper">
-                <span class="paper-code">{{ row.paperCode }}</span>
+              <div class="roster-paper" :title="row.paperCode">
+                <span class="paper-code">{{
+                  formatPaperDisplay(row.paperCode, row.linked ? row.current : null)
+                }}</span>
                 <n-tag size="tiny" :type="statusType(row.status)" :bordered="false">
                   {{ row.status }}
                 </n-tag>

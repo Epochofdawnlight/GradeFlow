@@ -68,6 +68,9 @@ const api: NeuromarkApi = {
     getDetail: (projectId) =>
       ipcRenderer.invoke('projects:get-detail', projectId),
     delete: (projectId) => ipcRenderer.invoke('projects:delete', projectId),
+    exportBundle: (projectId, options) =>
+      ipcRenderer.invoke('projects:export-bundle', projectId, options),
+    importBundle: () => ipcRenderer.invoke('projects:import-bundle'),
     updateName: (projectId, name) =>
       ipcRenderer.invoke('projects:update-name', projectId, name),
     removePaper: (projectId, paperId) =>
@@ -222,8 +225,11 @@ const api: NeuromarkApi = {
       ipcRenderer.invoke('wenyan:review-omr-answer', projectId, input),
     reviewQuestionScore: (projectId, input) =>
       ipcRenderer.invoke('wenyan:review-question-score', projectId, input),
-    exportDiagnosticCardsPdf: (projectId) =>
-      ipcRenderer.invoke('wenyan:export-diagnostic-cards-pdf', projectId),
+    exportDiagnosticCardsPdf: (
+      projectId,
+      options?: { includeStudentName?: boolean },
+    ) =>
+      ipcRenderer.invoke('wenyan:export-diagnostic-cards-pdf', projectId, options),
     importRoster: (projectId, input) =>
       ipcRenderer.invoke('wenyan:import-roster', projectId, input),
     setRosterState: (projectId, input) =>

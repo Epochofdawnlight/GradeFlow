@@ -2221,10 +2221,10 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 14px;
+  gap: 5px;
+  padding: 7px 12px;
   border: 1px solid rgba(var(--accent-rgb), 0.16);
-  border-radius: 14px;
+  border-radius: 12px;
   background:
     radial-gradient(
       120% 160% at 0% 0%,

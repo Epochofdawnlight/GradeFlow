@@ -1179,11 +1179,22 @@ function normalizeOmrBlocks(
     const gapRatio = optionalRatio(item.gapRatio, 0, 0.25);
     const id =
       String(item.id ?? '').trim().slice(0, 64) || `R${index + 1}`;
+    let questionNumbers: string[] | undefined;
+    if (Array.isArray(item.questionNumbers) && item.questionNumbers.length) {
+      const cleaned = item.questionNumbers
+        .slice(0, 100)
+        .map((v) => String(v ?? '').trim())
+        .filter(Boolean);
+      if (cleaned.length === count) {
+        questionNumbers = cleaned;
+      }
+    }
     return {
       id,
       pageIndex,
       ...rect,
       questionCount: count,
+      ...(questionNumbers ? { questionNumbers } : {}),
       columns,
       optionCount: blockOptionCount,
       ...(columnCounts ? { columnCounts } : {}),
@@ -4017,6 +4028,38 @@ export class WenyanService {
       failReason: '',
       layout,
     });
+    // 支持非连续自定义客观题题号（如语文 1-3 选择、4-5 主观、6-7 选择）：
+    // 将槽位顺序结果映射到各块声明的真实 questionNumbers，避免与主观题题号冲突。
+    if (blocks.some((b) => Array.isArray(b.questionNumbers) && b.questionNumbers.length > 0)) {
+      const customQids: string[] = [];
+      let seqCursor = 1;
+      for (const range of ranges) {
+        const nums = range.block.questionNumbers;
+        for (let local = 0; local < range.count; local += 1) {
+          const custom = nums && nums[local] ? String(nums[local]).trim() : '';
+          if (custom) {
+            customQids.push(custom);
+            const asNum = Number(custom);
+            if (Number.isInteger(asNum) && asNum >= seqCursor) {
+              seqCursor = asNum + 1;
+            }
+          } else {
+            customQids.push(String(seqCursor++));
+          }
+        }
+      }
+      if (Array.isArray(engineResult.results)) {
+        engineResult.results.forEach((item, idx) => {
+          const mapped = customQids[idx];
+          if (mapped && item && typeof item === 'object') {
+            (item as unknown as Record<string, unknown>).qid = mapped;
+            if ('id' in item) {
+              (item as unknown as Record<string, unknown>).id = mapped;
+            }
+          }
+        });
+      }
+    }
     engineResult.omrMode =
       anyHandBlock && anyBubbleBlock ? 'mixed' : anyHandBlock ? 'hand' : 'bubble';
     if (anyHandBlock || anyHandBox) {
@@ -8734,6 +8777,7 @@ export class WenyanService {
   async exportDiagnosticCardsPdf(
     projectId: string,
     explicitOutputPath?: string,
+    options?: { includeStudentName?: boolean },
   ): Promise<{
     outputPath: string;
     cardCount: number;
@@ -8745,12 +8789,12 @@ export class WenyanService {
     const results = await this.projects.listResults(projectId);
     let targetPath = String(explicitOutputPath ?? '').trim();
     if (!targetPath) {
-      const defaultName = `${project.name || '考试'}-学生诊断卡-10生一页A4.pdf`.replace(
+      const defaultName = `${project.name || '考试'}-班级成绩与失分反馈表.pdf`.replace(
         /[\\/:*?"<>|]/g,
         '_',
       );
       const picked = await dialog.showSaveDialog({
-        title: '导出学生诊断卡（10生一页 A4）',
+        title: '导出班级成绩与失分反馈表（横向 A4）',
         defaultPath: defaultName,
         filters: [{ name: 'PDF 文档', extensions: ['pdf'] }],
       });
@@ -8764,6 +8808,7 @@ export class WenyanService {
       papers,
       results,
       outputPath: targetPath,
+      includeStudentName: Boolean(options?.includeStudentName),
     });
   }
 

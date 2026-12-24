@@ -25,6 +25,7 @@ import ModelPicker from '@/components/models/ModelPicker.vue';
 import ReviewQueue from '@/components/wenyan/ReviewQueue.vue';
 import { toImageSrc } from '@/utils/file';
 import { readStoredWidth } from '@/utils/resizable';
+import { formatPaperDisplay } from '@/utils/paperDisplay';
 import {
   computeOmrManualCells,
   countLocatedBoxes,
@@ -1331,6 +1332,76 @@ function onOptionCountChange(event: Event): void {
 function onAnswerKeyInput(event: Event): void {
   draft.value.answerKey = (event.target as HTMLTextAreaElement).value;
 }
+
+function parseCustomQuestionNumbers(raw: string): string[] {
+  const tokens = raw
+    .replace(/[，、；;\s]+/g, ',')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const out: string[] = [];
+  for (const token of tokens) {
+    const rangeMatch = token.match(/^(\d+)\s*[-~—]\s*(\d+)$/);
+    if (rangeMatch) {
+      const a = Number(rangeMatch[1]);
+      const b = Number(rangeMatch[2]);
+      if (Number.isInteger(a) && Number.isInteger(b) && b >= a && b - a <= 100) {
+        for (let n = a; n <= b; n += 1) out.push(String(n));
+        continue;
+      }
+    }
+    out.push(token);
+  }
+  return out.slice(0, 100);
+}
+
+function formatCustomQuestionNumbers(nums?: string[]): string {
+  return Array.isArray(nums) && nums.length ? nums.join(', ') : '';
+}
+
+function onBlockQuestionNumbersChange(index: number, event: Event): void {
+  const input = event.target as HTMLInputElement | null;
+  if (!input) return;
+  const raw = input.value.trim();
+  if (!raw) {
+    updateBlock(index, { questionNumbers: undefined });
+    return;
+  }
+  const parsed = parseCustomQuestionNumbers(raw);
+  if (!parsed.length) {
+    updateBlock(index, { questionNumbers: undefined });
+    return;
+  }
+  clearColumnError(blockKey(draft.value.regions[index], index));
+  updateBlock(index, {
+    questionNumbers: parsed,
+    questionCount: parsed.length,
+  });
+}
+
+const conflictingSubjectiveQids = computed<string[]>(() => {
+  const subj = new Set(
+    (wenyan.state?.config?.questions ?? [])
+      .map((q) => String(q.id || '').trim())
+      .filter(Boolean),
+  );
+  if (!subj.size) return [];
+  const omrIds: string[] = [];
+  let seq = 1;
+  for (const block of draft.value.regions) {
+    const count = Math.max(1, Number(block.questionCount) || 1);
+    const nums = block.questionNumbers;
+    for (let i = 0; i < count; i += 1) {
+      const qid = nums && nums[i] ? String(nums[i]).trim() : String(seq++);
+      if (nums && nums[i]) {
+        const n = Number(qid);
+        if (Number.isInteger(n) && n >= seq) seq = n + 1;
+      }
+      if (subj.has(qid) && !omrIds.includes(qid)) omrIds.push(qid);
+    }
+  }
+  return omrIds;
+});
 
 function onBlockQuestionCountChange(index: number, event: Event): void {
   const block = draft.value.regions[index];
@@ -3228,66 +3299,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- 第十轮：OMR 任务条 —— 运行中可暂停/取消；可继续（暂停/中断/部分失败）时显示状态 + 重新批改/放弃。
-           继续入口为工具栏的「继续批改（剩余 K 份）」按钮（.omr-resume-btn）。 -->
-      <div
-        v-if="taskJob"
-        class="omr-task-controls"
-        :class="taskControlsClass"
-        :data-kind="taskJob.kind"
-        :data-status="taskJob.status"
-        role="group"
-        aria-label="识别批改任务"
-      >
-        <span class="omr-task-status" role="status" aria-live="polite">{{
-          taskStatusText
-        }}</span>
-        <div class="omr-task-actions">
-          <template v-if="taskCanPause">
-            <button
-              type="button"
-              class="omr-zone-btn is-small omr-pause-btn"
-              :disabled="Boolean(pausing) || Boolean(wenyan.cancelling)"
-              title="立即暂停识别批改（中止在途请求；继续时重做在途份当前阶段）"
-              @click="handlePauseRecognition('now')"
-            >
-              暂停
-            </button>
-            <button
-              type="button"
-              class="omr-zone-btn is-small omr-pause-after-btn"
-              :disabled="Boolean(pausing) || Boolean(wenyan.cancelling)"
-              title="完成当前份后暂停识别批改"
-              @click="handlePauseRecognition('after-current')"
-            >
-              完成当前份后暂停
-            </button>
-          </template>
-          <button
-            v-if="taskResumable"
-            type="button"
-            class="omr-zone-btn is-small omr-regrade-btn"
-            :disabled="busy || loading"
-            title="按当前配置重新机读并批改全部答卷（覆盖本轮已完成结果）"
-            @click="handleResumeRecognition('regrade')"
-          >
-            重新批改全部
-          </button>
-          <button
-            type="button"
-            class="omr-zone-btn is-small omr-cancel-btn"
-            :disabled="taskCancelling || (taskResumable && busy)"
-            :title="
-              taskResumable
-                ? '放弃未完成的识别批改任务（已完成结果保留）'
-                : '取消识别批改（已完成结果保留）'
-            "
-            @click="handleCancelRecognition"
-          >
-            {{ taskResumable ? '放弃任务' : '取消任务' }}
-          </button>
-        </div>
-      </div>
+      <!-- 已由顶栏统一任务胶囊接管，不再在此重复占用高度 -->
 
       <div v-if="errorText" class="omr-zone-error" role="alert">
         <span>{{ errorText }}</span>
@@ -3409,6 +3421,24 @@ onBeforeUnmount(() => {
                 <span class="omr-zone-badge">
                   第 {{ selectedRange?.start }}–{{ selectedRange?.end }} 题
                 </span>
+              </div>
+              <label class="omr-zone-field">
+                <span>自定义题号（非连续如语文可填，留空顺延）</span>
+                <input
+                  class="omr-zone-input"
+                  type="text"
+                  placeholder="例如 1-3 或 6,7,10-12"
+                  :value="formatCustomQuestionNumbers(selectedBlock.questionNumbers)"
+                  :disabled="busy"
+                  @change="onBlockQuestionNumbersChange(selectedBlockIndex ?? 0, $event)"
+                />
+              </label>
+              <div
+                v-if="conflictingSubjectiveQids.length"
+                class="omr-conflict-warning"
+                role="alert"
+              >
+                ⚠ 与主观题题号冲突：第 {{ conflictingSubjectiveQids.join('、') }} 题。请填写「自定义题号」避开主观题号。
               </div>
               <div class="omr-zone-field-grid two">
                 <label class="omr-zone-field">
@@ -4938,19 +4968,30 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
+.omr-conflict-warning {
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  color: #b91c1c;
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+
 .omr-zone-result {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   margin: 0;
-  padding: 8px 12px 9px;
+  padding: 7px 10px 8px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
-  min-height: 108px;
-  max-height: 252px;
+  min-height: 82px;
+  max-height: 158px;
   overflow: hidden;
 }
 

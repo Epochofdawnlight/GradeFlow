@@ -11,6 +11,8 @@ import {
 } from 'naive-ui';
 import type { PaperRecord } from '@preload/contracts';
 import { toImageSrc } from '@/utils/file';
+import { formatPaperDisplay, shortPaperCode } from '@/utils/paperDisplay';
+import { useWenyanStore } from '@/stores/wenyan';
 
 const props = defineProps<{
   projectId: string;
@@ -25,7 +27,35 @@ const emit = defineEmits<{
 }>();
 
 const message = useMessage();
+const wenyan = useWenyanStore();
 const keyword = ref('');
+
+const identityMap = computed(() => {
+  const map = new Map<string, { studentName?: string; studentId?: string }>();
+  const rows = wenyan.state?.roster?.preview?.rows ?? [];
+  for (const row of rows) {
+    if (row.linked && (row.current.studentName || row.current.studentId)) {
+      map.set(row.paperId, {
+        studentName: row.current.studentName,
+        studentId: row.current.studentId,
+      });
+    }
+  }
+  const reads = (wenyan.state?.identityReads ?? {}) as Record<
+    string,
+    { studentName?: string; studentId?: string } | undefined
+  >;
+  for (const [pid, info] of Object.entries(reads)) {
+    if (!map.has(pid) && (info?.studentName || info?.studentId)) {
+      map.set(pid, { studentName: info.studentName, studentId: info.studentId });
+    }
+  }
+  return map;
+});
+
+function displayPaperTitle(paper: PaperRecord): string {
+  return formatPaperDisplay(paper.paperCode, identityMap.value.get(paper.id));
+}
 const selectedIds = ref<string[]>([]);
 const activePaperId = ref('');
 const previewPageIndex = ref(0);
@@ -61,8 +91,10 @@ const filteredPapers = computed(() => {
   if (!q) return props.papers;
   return props.papers.filter((p) => {
     const code = (p.paperCode || '').toLowerCase();
+    const short = shortPaperCode(p.paperCode).toLowerCase();
+    const disp = displayPaperTitle(p).toLowerCase();
     const id = (p.id || '').toLowerCase();
-    return code.includes(q) || id.includes(q);
+    return code.includes(q) || short.includes(q) || disp.includes(q) || id.includes(q);
   });
 });
 
@@ -280,8 +312,8 @@ async function deletePaperIds(ids: string[]): Promise<void> {
                 @update:checked="toggleOne(paper.id, $event)"
               />
             </div>
-            <div class="col-code">
-              <strong>{{ paper.paperCode }}</strong>
+            <div class="col-code" :title="paper.paperCode">
+              <strong>{{ displayPaperTitle(paper) }}</strong>
             </div>
             <div class="col-pages">
               <n-tag size="tiny" :bordered="false">
@@ -333,7 +365,9 @@ async function deletePaperIds(ids: string[]): Promise<void> {
       <aside class="papers-preview-pane" aria-label="答卷原图预览">
         <div class="preview-head">
           <div class="preview-head-left">
-            <strong class="preview-code">{{ activePaper?.paperCode || '未选中' }}</strong>
+            <strong class="preview-code">{{
+              activePaper ? displayPaperTitle(activePaper) : '未选中'
+            }}</strong>
             <span v-if="activePages.length" class="preview-page-info">
               第 {{ previewPageIndex + 1 }} / {{ activePages.length }} 页
             </span>

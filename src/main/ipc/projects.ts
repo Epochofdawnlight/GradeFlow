@@ -6,6 +6,10 @@ import type {
   ScanImportCommitInput,
   ScanImportPreviewInput,
 } from '@preload/contracts';
+import {
+  exportProjectBundle,
+  importProjectBundle,
+} from '../services/projectBundleService';
 import type { ServiceBundle } from '@main/services/types';
 
 const createProjectSchema = z.object({
@@ -113,6 +117,16 @@ export function registerProjectIpc(services: ServiceBundle): void {
   );
   ipcMain.handle('projects:delete', (_event, projectId: string) =>
     services.tasks.deleteProject(projectId),
+  );
+  ipcMain.handle(
+    'projects:export-bundle',
+    (_event, projectId: string, options?: { includePapers?: boolean }) =>
+      exportProjectBundle(services.projects, projectId, {
+        includePapers: options?.includePapers !== false,
+      }),
+  );
+  ipcMain.handle('projects:import-bundle', () =>
+    importProjectBundle(services.projects),
   );
   ipcMain.handle(
     'projects:remove-paper',

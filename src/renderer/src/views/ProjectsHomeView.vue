@@ -13,7 +13,24 @@ const projectsStore = useProjectsStore();
 
 const showCreateModal = ref(false);
 const creatingProject = ref(false);
+const importingBundle = ref(false);
 const mounted = ref(false);
+
+async function handleImportBundle(): Promise<void> {
+  if (importingBundle.value) return;
+  importingBundle.value = true;
+  try {
+    const res = await window.neuromark.projects.importBundle();
+    if (res.canceled || !res.project) return;
+    await projectsStore.loadProjects();
+    message.success(`已导入项目包「${res.project.name}」。`);
+    router.push(`/workbench/${res.project.id}`);
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '导入项目包失败。');
+  } finally {
+    importingBundle.value = false;
+  }
+}
 
 onMounted(() => {
   mounted.value = true;
@@ -85,6 +102,14 @@ function getProjectStatus(project: ProjectMeta): string {
 <template>
   <div class="projects-page">
     <Teleport v-if="mounted" to="#top-bar-right">
+      <n-button
+        size="small"
+        secondary
+        :loading="importingBundle"
+        @click="handleImportBundle"
+      >
+        导入项目包 (.gfproj)
+      </n-button>
       <n-button type="primary" size="small" @click="showCreateModal = true">
         + 新建项目
       </n-button>

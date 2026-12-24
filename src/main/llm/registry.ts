@@ -741,10 +741,39 @@ export class ModelRegistry {
       binding = this.repository.getBinding('grader');
       effectiveRole = 'grader';
     }
+    // 智能兜底：用户已在任一功能旁选过模型（或模型中心已有可用预设）时自动回退，
+    // 不再因为旧版“主判分”未单独绑定而卡住身份识别/手写表等独立流程。
     if (!binding) {
+      const fallbackRoles: ModelRole[] =
+        role === 'vision' || role === 'omr_qid'
+          ? ['vision', 'omr_qid', 'grader', 'rubric_assistant']
+          : ['grader', 'rubric_assistant', 'vision', 'omr_qid'];
+      for (const candidateRole of fallbackRoles) {
+        if (candidateRole === role) continue;
+        const candidateBinding = this.repository.getBinding(candidateRole);
+        if (candidateBinding) {
+          binding = candidateBinding;
+          effectiveRole = candidateRole;
+          break;
+        }
+      }
+    }
+    if (!binding) {
+      const profiles = this.repository.listProfiles();
+      const needsVision = role === 'vision' || role === 'omr_qid';
+      const picked =
+        (needsVision ? profiles.find((p) => p.supportsVision) : null) ??
+        profiles[0] ??
+        null;
+      if (picked) {
+        const provider = this.repository.getProvider(picked.providerId);
+        if (provider) {
+          return this.buildSnapshot(role, role, picked, provider);
+        }
+      }
       throw new ModelGatewayError(
         'MODEL_ROLE_UNBOUND',
-        `尚未配置“${ROLE_LABELS[role]}”。请先在模型中心添加模型预设，并在对应功能旁选择模型（未单独选择时跟随主判分）。`,
+        `尚未配置“${ROLE_LABELS[role]}”。请先在「模型中心 → 模型与预设」添加供应商与模型预设，并在当前功能旁直接选用。`,
       );
     }
     return this.resolveSnapshotForBinding(role, effectiveRole, binding);

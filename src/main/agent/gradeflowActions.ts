@@ -558,6 +558,9 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
             points: z.number().optional(),
             standard: z.string().optional(),
             rubricText: z.string().optional(),
+            rubric: z
+              .union([z.string(), z.object({ text: z.string().optional() })])
+              .optional(),
             passModeOverride: z.enum(['inherit', 'manual', 'two-pass', 'single']).optional(),
             graderProfileId: z.string().optional(),
             ocrProfileId: z.string().optional(),
@@ -589,7 +592,11 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
             text:
               item.rubricText !== undefined
                 ? item.rubricText
-                : (existing?.rubric?.text ?? ''),
+                : typeof item.rubric === 'string'
+                  ? item.rubric
+                  : typeof item.rubric?.text === 'string'
+                    ? item.rubric.text
+                    : (existing?.rubric?.text ?? ''),
           },
           passModeOverride:
             item.passModeOverride === 'inherit'
