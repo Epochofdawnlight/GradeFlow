@@ -192,10 +192,13 @@ export function renderDiagnosticCardsHtml(input: {
     groups.set(key, arr);
   }
 
-  const ROWS_PER_PAGE = 12;
+  const denseCols = subjCols.length >= 6;
+  const ROWS_PER_PAGE = denseCols ? 9 : 12;
   const pagesHtml: string[] = [];
+  let classIdx = 0;
 
   for (const [clsName, clsCards] of groups.entries()) {
+    const classGroupId = `cls-${classIdx++}`;
     const totalClsPages = Math.max(1, Math.ceil(clsCards.length / ROWS_PER_PAGE));
     const absentIds = input.absentByClass?.[clsName] ?? [];
     const uncertainCount = clsCards.filter((c) => c.idUncertain).length;
@@ -216,7 +219,8 @@ export function renderDiagnosticCardsHtml(input: {
               if (item.score >= item.maxScore - 1e-6) {
                 return `<td class="cell-subj cell-full"><strong>${item.score}分</strong>（满分）</td>`;
               }
-              const notePart = item.note ? `；${escapeHtml(item.note)}` : '';
+              const trimmedNote = denseCols ? cleanBriefNote(item.note, 52) : item.note;
+              const notePart = trimmedNote ? `；${escapeHtml(trimmedNote)}` : '';
               return `<td class="cell-subj"><strong>${item.score}分</strong>${notePart}</td>`;
             })
             .join('');
@@ -247,7 +251,7 @@ export function renderDiagnosticCardsHtml(input: {
       }
       footerNotes.push('大题为原评摘录，完整评价见后台。 * 学号待核对');
 
-      pagesHtml.push(`<section class="sheet-page">
+      pagesHtml.push(`<section class="sheet-page${denseCols ? ' is-dense' : ''}" data-class-group="${classGroupId}">
         <header class="sheet-header">
           <div>
             <div class="sheet-title">${escapeHtml(input.projectName)} · ${escapeHtml(clsName)}</div>
@@ -295,15 +299,31 @@ export function renderDiagnosticCardsHtml(input: {
   }
   .sheet-page {
     width: 281mm;
-    min-height: 192mm;
+    height: 194mm;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
     page-break-after: always;
     break-after: page;
   }
   .sheet-page:last-child {
     page-break-after: auto;
     break-after: auto;
+  }
+  .sheet-page.is-dense .feedback-table {
+    font-size: 7pt;
+    line-height: 1.32;
+  }
+  .sheet-page.is-dense .feedback-table th,
+  .sheet-page.is-dense .feedback-table td {
+    padding: 1.15mm 1.5mm;
+  }
+  .feedback-table thead {
+    display: table-header-group;
+  }
+  .feedback-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   .sheet-header {
     display: flex;
@@ -418,13 +438,91 @@ export async function exportDiagnosticCardsPdf(input: {
     height: 794,
     webPreferences: {
       sandbox: true,
-      javascript: false,
+      javascript: true,
     },
   });
 
   try {
     const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
     await win.loadURL(dataUrl);
+
+    // 在 Chromium 真实排版环境中按实测行高重新分页，彻底杜绝单行跨页截断或产生多余空白溢出页
+    const actualPageCount: number = await win.webContents.executeJavaScript(`(() => {
+      const mmToPx = 96 / 25.4;
+      // A4 横向高 210mm，减去上下边距各 0.25in (6.35mm) = 197.3mm；留足安全余量，目标内容区 190mm
+      const maxPagePx = Math.floor(190 * mmToPx);
+      const body = document.body;
+      const sections = Array.from(body.querySelectorAll('section.sheet-page'));
+      if (!sections.length) return 0;
+
+      // 按班级分组收集所有原始行
+      const groups = new Map();
+      for (const sec of sections) {
+        const key = sec.getAttribute('data-class-group') || 'default';
+        if (!groups.has(key)) {
+          groups.set(key, {
+            template: sec,
+            rows: [],
+          });
+        }
+        const rows = Array.from(sec.querySelectorAll('tbody > tr'));
+        groups.get(key).rows.push(...rows);
+      }
+
+      const newPages = [];
+      for (const { template, rows } of groups.values()) {
+        // 先测量该班的页眉、表头、页脚以及每一行的真实高度
+        const headerH = template.querySelector('.sheet-header')?.getBoundingClientRect().height || 44;
+        const theadH = template.querySelector('thead')?.getBoundingClientRect().height || 30;
+        const footerH = template.querySelector('.sheet-footer')?.getBoundingClientRect().height || 46;
+        const rowHeights = rows.map((tr) => Math.ceil(tr.getBoundingClientRect().height || 24));
+        const budgetPx = Math.max(120, maxPagePx - Math.ceil(headerH + theadH + footerH + 14));
+
+        const chunks = [];
+        let cur = [];
+        let curH = 0;
+        for (let i = 0; i < rows.length; i += 1) {
+          const rh = rowHeights[i];
+          if (cur.length > 0 && curH + rh > budgetPx) {
+            chunks.push(cur);
+            cur = [];
+            curH = 0;
+          }
+          cur.push(rows[i]);
+          curH += rh;
+        }
+        if (cur.length > 0) {
+          chunks.push(cur);
+        }
+        if (chunks.length === 0) {
+          chunks.push([]);
+        }
+
+        const totalClsPages = chunks.length;
+        chunks.forEach((chunk, idx) => {
+          const clone = template.cloneNode(true);
+          const tbody = clone.querySelector('tbody');
+          if (tbody) {
+            tbody.innerHTML = '';
+            for (const tr of chunk) {
+              tbody.appendChild(tr.cloneNode(true));
+            }
+          }
+          const pageNoEl = clone.querySelector('.sheet-page-no');
+          if (pageNoEl) {
+            pageNoEl.textContent = '第 ' + (idx + 1) + ' / ' + totalClsPages + ' 页';
+          }
+          newPages.push(clone);
+        });
+      }
+
+      body.innerHTML = '';
+      for (const page of newPages) {
+        body.appendChild(page);
+      }
+      return newPages.length;
+    })()`);
+
     const pdfBuffer = await win.webContents.printToPDF({
       pageSize: 'A4',
       landscape: true,
@@ -433,16 +531,10 @@ export async function exportDiagnosticCardsPdf(input: {
     });
     await fs.mkdir(path.dirname(input.outputPath), { recursive: true });
     await fs.writeFile(input.outputPath, pdfBuffer);
-    const classSet = new Set(cards.map((c) => c.className || '未分班'));
-    let pageCount = 0;
-    for (const cls of classSet) {
-      const cnt = cards.filter((c) => (c.className || '未分班') === cls).length;
-      pageCount += Math.max(1, Math.ceil(cnt / 12));
-    }
     return {
       outputPath: input.outputPath,
       cardCount: cards.length,
-      pageCount,
+      pageCount: actualPageCount || 1,
     };
   } finally {
     if (!win.isDestroyed()) {

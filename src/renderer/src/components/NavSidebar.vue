@@ -153,9 +153,15 @@ function toggleNavCollapsed(): void {
 onMounted(() => {
   applyNavWidth(navWidth.value);
   try {
-    applyNavCollapsed(window.localStorage.getItem(NAV_COLLAPSED_KEY) === '1');
+    const stored = window.localStorage.getItem(NAV_COLLAPSED_KEY);
+    if (stored === '1' || stored === '0') {
+      applyNavCollapsed(stored === '1');
+    } else {
+      // 14 寸小屏（≤ 1440px）默认收起为图标轨道，把更多横向空间留给答题卡画布
+      applyNavCollapsed(window.innerWidth <= 1440);
+    }
   } catch {
-    applyNavCollapsed(false);
+    applyNavCollapsed(window.innerWidth <= 1440);
   }
 });
 

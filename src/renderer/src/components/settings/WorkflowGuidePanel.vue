@@ -63,7 +63,7 @@ const flowSteps: FlowStep[] = [
   {
     index: 9,
     title: '统计',
-    description: '导出成绩 Excel、10 生一页 A4 学生诊断卡 PDF，或在阅卷助手生成个性化讲评课提纲',
+    description: '导出成绩 Excel、横向 A4 按班成绩与失分反馈表 PDF，或在阅卷助手生成个性化讲评课提纲',
   },
 ];
 
@@ -173,7 +173,7 @@ function goAbout(): void {
             <div class="beginner-step-badge">第 3 步</div>
             <h3>跟着助手给的直达链接，完成人工框选与复核</h3>
             <p>
-              涉及必须人工把关的环节（画身份区/主观题区、核对选择题、按题流水线复核），助手会在对话里直接发给你<strong>蓝色跳转按钮</strong>，点一下直达对应页面；批完后也能直接让助手生成讲评课提纲或导出 10 生一页诊断卡 PDF。
+              涉及必须人工把关的环节（画身份区/主观题区、核对选择题、按题流水线复核），助手会在对话里直接发给你<strong>跳转按钮</strong>，点一下直达对应页面；批完后也能直接让助手生成讲评课提纲、导出横向 A4 按班反馈表 PDF 或 .gfproj 分享包。
             </p>
             <div class="beginner-step-actions">
               <n-button size="small" secondary @click="guideMode = 'expert'">
@@ -746,7 +746,7 @@ function goAbout(): void {
       <div class="cta-copy">
         <h3 class="cta-title">准备好开始了吗？</h3>
         <p class="cta-desc">
-          先配置 API，再按 8 步完成阅卷；助手、记忆、背景与关于都在手边。
+          先配置 API，再按完整流程完成阅卷；阅卷助手、项目分享包、长期记忆与统计导出都在手边。
         </p>
       </div>
       <div class="cta-actions">

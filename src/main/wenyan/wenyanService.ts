@@ -4940,7 +4940,7 @@ export class WenyanService {
       .sort((left, right) => left.sortOrder - right.sortOrder);
     const region = identityRegions[identityRegions.length - 1];
     if (!region) {
-      throw new Error('还没有框选身份区，请先在「框选与批阅」中切到身份区框选。');
+      throw new Error('还没有框选身份区，请先在「名册」页签中框选身份区。');
     }
     const page = paper.originalPages.find(
       (item) => item.pageIndex === region.pageIndex,

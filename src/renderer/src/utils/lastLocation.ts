@@ -92,6 +92,11 @@ export function lastLocationFor(section: TopSection, fallback: string): string {
   return stored;
 }
 
+/** 判断是否已有过任何访问记录（新用户首次打开软件返回 false，用于引导进入「流程说明」）。 */
+export function hasVisitedBefore(): boolean {
+  return Object.keys(readAll()).length > 0;
+}
+
 /** 清空记忆（测试/调试用）。 */
 export function clearLastLocations(): void {
   try {

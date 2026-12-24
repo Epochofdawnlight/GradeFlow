@@ -5,6 +5,7 @@ import type { ModelRole, WenyanExamConfigInput, WenyanQuestion } from '@preload/
 import type { ServiceBundle } from '@main/services/types';
 import { buildErrorClusterContext } from '@main/wenyan/errorReport';
 import { getLocalOcrManagerStatus } from '@main/wenyan/localOcrManager';
+import { exportProjectBundle } from '@main/services/projectBundleService';
 import { exportMarkdownToFile, inspectLocalFile } from './fileSkills';
 
 export type ActionRiskLevel = 'read' | 'write' | 'destructive';
@@ -148,7 +149,7 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
   {
     name: 'projects.workflow_status',
     description:
-      '获取指定项目的 8 步阅卷流程实时进度（模型就绪、答卷数、名册绑定、选择题配置、主观题框选、题目细则、批阅/试阅进度、待复核数），用于向老师精准引导下一步。',
+      '获取指定项目的全流程实时进度（模型就绪、答卷数、名册绑定、选择题配置、主观题框选、题目细则、批阅/试阅进度、待复核数），用于向老师精准引导下一步。',
     riskLevel: 'read',
     parameters: {
       type: 'object',
@@ -339,6 +340,163 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
         ok: true,
         data: compactData,
         summary: `已解析文件「${result.fileName}」（${result.kind}${result.pageCount ? `，共 ${result.pageCount} 页` : ''}${result.text ? `，提取 ${result.text.length} 字` : ''}）。`,
+      };
+    },
+  },
+  {
+    name: 'files.list_dir',
+    description:
+      '列出本机指定文件夹中的文件与子目录（可按扩展名筛选，如 pdf/docx/xlsx/csv/jpg/png），方便自动发现试卷答案、名册与答卷文件。',
+    riskLevel: 'read',
+    parameters: {
+      type: 'object',
+      properties: {
+        dirPath: { type: 'string', description: '本机文件夹绝对路径' },
+        extensions: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '可选扩展名白名单，如 [".pdf", ".docx", ".xlsx"]',
+        },
+      },
+      required: ['dirPath'],
+    },
+    execute: async (_services, args) => {
+      const dirPath = path.resolve(z.string().trim().min(1).parse(args.dirPath));
+      const exts = Array.isArray(args.extensions)
+        ? new Set(
+            args.extensions.map((e) => {
+              const s = String(e).trim().toLowerCase();
+              return s.startsWith('.') ? s : `.${s}`;
+            }),
+          )
+        : null;
+      const entries = await fs.readdir(dirPath, { withFileTypes: true });
+      const items = entries
+        .filter((ent) => {
+          if (!exts || ent.isDirectory()) return true;
+          return exts.has(path.extname(ent.name).toLowerCase());
+        })
+        .slice(0, 120)
+        .map((ent) => ({
+          name: ent.name,
+          fullPath: path.join(dirPath, ent.name),
+          isDirectory: ent.isDirectory(),
+          ext: ent.isDirectory() ? '' : path.extname(ent.name).toLowerCase(),
+        }));
+      return {
+        ok: true,
+        data: { dirPath, count: items.length, items },
+        summary: `已扫描目录「${path.basename(dirPath)}」，共找到 ${items.length} 项。`,
+      };
+    },
+  },
+  {
+    name: 'papers.list',
+    description: '列出指定项目的答卷清单（答卷编号、页数、已绑定学生姓名/学号/班级、批阅与复核状态）。',
+    riskLevel: 'read',
+    parameters: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        limit: { type: 'number', description: '最多返回条数，默认 60' },
+      },
+    },
+    execute: async (services, args, ctx) => {
+      const projectId = requireProjectId(args, ctx);
+      const detail = await services.projects.getProjectDetail(projectId);
+      const papers = await services.projects.listProjectPapers(projectId);
+      const state = await services.wenyan.getState(projectId);
+      const limit = Math.max(1, Math.min(200, Math.round(Number(args.limit) || 60)));
+      const resultMap = new Map(detail.results.map((r) => [r.paperId, r]));
+      const rosterRowMap = new Map(
+        (state.roster.preview?.rows ?? []).map((r) => [r.paperId, r]),
+      );
+      const list = papers.slice(0, limit).map((p) => {
+        const res = resultMap.get(p.id);
+        const rr = rosterRowMap.get(p.id);
+        const info = res?.finalResult?.studentInfo ?? res?.modelResult?.studentInfo;
+        return {
+          paperId: p.id,
+          paperCode: p.paperCode,
+          pageCount: p.pageCount,
+          gradingStatus: p.gradingStatus,
+          reviewed: Boolean(res?.reviewedAt),
+          totalScore: res?.finalResult?.totalScore ?? res?.modelResult?.totalScore ?? null,
+          studentName: rr?.current?.studentName || info?.name || '',
+          studentId: rr?.current?.studentId || info?.studentId || '',
+          className: rr?.current?.className || info?.className || '',
+          rosterStatus: rr?.status || 'unmatched',
+        };
+      });
+      return {
+        ok: true,
+        data: { total: papers.length, shown: list.length, papers: list },
+        summary: `项目共 ${papers.length} 份答卷（展示前 ${list.length} 份）。`,
+        deepLinks: [workbenchLink(projectId, 'papers', '打开答卷管理')],
+      };
+    },
+  },
+  {
+    name: 'roster.status',
+    description: '查询项目名册绑定统计、待核对/未匹配答卷列表与缺考/未出现学生清单。',
+    riskLevel: 'read',
+    parameters: {
+      type: 'object',
+      properties: { projectId: { type: 'string' } },
+    },
+    execute: async (services, args, ctx) => {
+      const projectId = requireProjectId(args, ctx);
+      const state = await services.wenyan.getState(projectId);
+      const rows = state.roster.preview?.rows ?? [];
+      const unmatched = rows
+        .filter((r) => !r.linked || r.status !== 'matched')
+        .slice(0, 50)
+        .map((r) => ({
+          paperId: r.paperId,
+          paperCode: r.paperCode,
+          status: r.status,
+          recognizedName: r.current?.studentName || '',
+          recognizedId: r.current?.studentId || '',
+          recognizedClass: r.current?.className || '',
+          suggestedName: r.suggest?.studentName || '',
+          suggestedId: r.suggest?.studentId || '',
+        }));
+      const absent = (state.roster.preview?.absent ?? []).slice(0, 50);
+      return {
+        ok: true,
+        data: {
+          studentCount: state.roster.students.length,
+          totalRows: rows.length,
+          matchedCount: rows.filter((r) => Boolean(r.linked)).length,
+          unmatchedCount: unmatched.length,
+          absentCount: state.roster.preview?.absent?.length ?? 0,
+          unmatched,
+          absent,
+        },
+        summary: `名册共 ${state.roster.students.length} 人；已匹配 ${rows.filter((r) => Boolean(r.linked)).length}/${rows.length} 份，未匹配/待核对 ${unmatched.length} 份，未出现 ${state.roster.preview?.absent?.length ?? 0} 人。`,
+        deepLinks: [workbenchLink(projectId, 'roster', '前往名册识别与核对')],
+      };
+    },
+  },
+  {
+    name: 'identity.start_batch',
+    description: '对已框选身份区的全部答卷启动批量身份识别与名册自动匹配任务。',
+    riskLevel: 'write',
+    parameters: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        force: { type: 'boolean', description: '是否强制重新识别已识别过的答卷' },
+      },
+    },
+    execute: async (services, args, ctx) => {
+      const projectId = requireProjectId(args, ctx);
+      const job = await services.wenyan.startIdentityTask(projectId, {});
+      return {
+        ok: true,
+        data: { jobId: job.id, status: job.status, total: job.total },
+        summary: `已启动批量身份识别任务（共 ${job.total} 份答卷）。`,
+        deepLinks: [workbenchLink(projectId, 'roster', '前往名册识别查看进度')],
       };
     },
   },
@@ -818,6 +976,69 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
     },
   },
   {
+    name: 'grading.resume',
+    description: '继续之前暂停或中断的阅卷/试阅/机读/身份识别任务（断点续跑，不重做已完成部分）。',
+    riskLevel: 'write',
+    parameters: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        jobId: { type: 'string', description: '可选，留空自动续跑最近可恢复的任务' },
+      },
+    },
+    execute: async (services, args, ctx) => {
+      const projectId = requireProjectId(args, ctx);
+      const state = await services.wenyan.getState(projectId);
+      const targetJobId = String(args.jobId ?? state.resumableJob?.id ?? '').trim();
+      if (!targetJobId) {
+        return {
+          ok: false,
+          summary: '当前没有可续跑的暂停/中断任务。',
+          error: { code: 'NO_RESUMABLE_JOB', message: '没有可续跑的任务。' },
+        };
+      }
+      const job = await services.wenyan.resumeTask(projectId, targetJobId);
+      return {
+        ok: true,
+        data: { jobId: job.id, status: job.status, completed: job.completed, total: job.total },
+        summary: `已继续任务 ${job.id}（进度 ${job.completed}/${job.total}）。`,
+        deepLinks: [workbenchLink(projectId, 'results', '查看进度与结果')],
+      };
+    },
+  },
+  {
+    name: 'grading.cancel',
+    description: '取消当前运行中或暂停中的任务（已完成的答卷结果会保留）。',
+    riskLevel: 'write',
+    parameters: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        jobId: { type: 'string', description: '可选，留空自动取消当前活跃或可恢复任务' },
+      },
+    },
+    execute: async (services, args, ctx) => {
+      const projectId = requireProjectId(args, ctx);
+      const state = await services.wenyan.getState(projectId);
+      const targetJobId = String(
+        args.jobId ?? state.activeJob?.id ?? state.resumableJob?.id ?? '',
+      ).trim();
+      if (!targetJobId) {
+        return {
+          ok: false,
+          summary: '当前没有可取消的任务。',
+          error: { code: 'NO_CANCELABLE_JOB', message: '没有可取消的任务。' },
+        };
+      }
+      const job = await services.wenyan.cancelGrading(projectId, targetJobId);
+      return {
+        ok: true,
+        data: { jobId: job.id, status: job.status },
+        summary: `已取消任务 ${job.id}（已完成答卷结果已保留）。`,
+      };
+    },
+  },
+  {
     name: 'results.summary',
     description: '获取项目的成绩统计摘要（均分、最高/最低分、各题得分率、待复核数与标杆例卷数）。',
     riskLevel: 'read',
@@ -955,13 +1176,18 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
   },
   {
     name: 'export.diagnostic_cards_pdf',
-    description: '导出 10 生一页 A4 省纸紧凑版学生个人诊断卡 PDF 到指定本机路径（留空则弹出保存对话框）。',
+    description:
+      '导出横向 A4 按班成绩与失分反馈表 PDF（默认仅显示学号以保护隐私，可传 includeStudentName: true 显示姓名；留空 outputPath 则弹出保存对话框）。',
     riskLevel: 'write',
     parameters: {
       type: 'object',
       properties: {
         projectId: { type: 'string' },
         outputPath: { type: 'string', description: '目标 .pdf 绝对路径（可选）' },
+        includeStudentName: {
+          type: 'boolean',
+          description: '是否在反馈表中显示学生姓名（默认 false，仅显示学号）',
+        },
       },
     },
     execute: async (services, args, ctx) => {
@@ -969,15 +1195,48 @@ export const GRADEFLOW_ACTIONS: GradeflowActionDefinition[] = [
       const outputPath = typeof args.outputPath === 'string' && args.outputPath.trim()
         ? path.resolve(args.outputPath.trim())
         : undefined;
-      const res = await services.wenyan.exportDiagnosticCardsPdf(projectId, outputPath);
+      const includeStudentName = Boolean(args.includeStudentName);
+      const res = await services.wenyan.exportDiagnosticCardsPdf(projectId, outputPath, {
+        includeStudentName,
+      });
       if (res.canceled) {
         return { ok: false, summary: '用户已取消导出。', error: { code: 'CANCELED', message: '用户已取消导出。' } };
       }
       return {
         ok: true,
         data: res,
-        summary: `已导出 ${res.cardCount} 张学生诊断卡（10生一页，共 ${res.pageCount} 页 A4）至 ${res.outputPath}。`,
+        summary: `已导出 ${res.cardCount} 名学生的横向 A4 班级成绩与失分反馈表（共 ${res.pageCount} 页${includeStudentName ? '，含姓名' : '，仅学号'}）至 ${res.outputPath}。`,
         deepLinks: [workbenchLink(projectId, 'analytics', '打开统计与导出')],
+      };
+    },
+  },
+  {
+    name: 'bundle.export',
+    description:
+      '将当前项目打包导出为 .gfproj 项目分享包，方便传给同组老师直接导入复用（mode: template 仅含配置/细则/框选模板，full 含全部答卷与成绩）。',
+    riskLevel: 'write',
+    parameters: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        mode: { type: 'string', enum: ['template', 'full'], description: '默认 full' },
+        outputPath: { type: 'string', description: '目标 .gfproj 路径（留空弹出保存框）' },
+      },
+    },
+    execute: async (services, args, ctx) => {
+      const projectId = requireProjectId(args, ctx);
+      const includePapers = args.mode !== 'template';
+      const res = await exportProjectBundle(services.projects, projectId, {
+        includePapers,
+      });
+      if (res.canceled) {
+        return { ok: false, summary: '用户已取消导出项目包。', error: { code: 'CANCELED', message: '用户已取消导出。' } };
+      }
+      return {
+        ok: true,
+        data: res,
+        summary: `已导出${includePapers ? '完整项目包' : '配置模板包'}（含 ${res.fileCount} 个文件）至 ${res.outputPath}。`,
+        deepLinks: [workbenchLink(projectId, 'settings', '打开项目设置')],
       };
     },
   },

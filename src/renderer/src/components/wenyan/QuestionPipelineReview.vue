@@ -375,12 +375,12 @@ async function handleUndo(): Promise<void> {
   }
 }
 
-// 键盘极速打分缓冲：连续按键如 "1" + "2" → 12，"6" + "." + "5" → 6.5
-let keyBuffer = '';
+// 键盘极速打分缓冲：支持两位数与小数连按，例如 "1" + "2" → 12、"1" + "2" + "." + "5" → 12.5
+const keyBuffer = ref('');
 let keyBufferTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearKeyBuffer(): void {
-  keyBuffer = '';
+  keyBuffer.value = '';
   if (keyBufferTimer) {
     clearTimeout(keyBufferTimer);
     keyBufferTimer = null;
@@ -431,23 +431,35 @@ function handleKeydown(event: KeyboardEvent): void {
   }
   if (/^[0-9.]$/.test(event.key)) {
     event.preventDefault();
-    if (event.key === '.' && keyBuffer.includes('.')) return;
-    keyBuffer = `${keyBuffer}${event.key}`;
+    if (event.key === '.' && keyBuffer.value.includes('.')) return;
+    const candidate = `${keyBuffer.value}${event.key}`;
+    const parsedCandidate = Number(candidate);
+    // 如果当前缓冲区拼上新按键已超过满分，说明用户是在重新输入一个新分数（如刚按过 8 想改按 6）
+    if (
+      keyBuffer.value &&
+      event.key !== '.' &&
+      Number.isFinite(parsedCandidate) &&
+      parsedCandidate > currentEntry.value.maxScore
+    ) {
+      keyBuffer.value = event.key;
+    } else {
+      keyBuffer.value = candidate;
+    }
     if (keyBufferTimer) clearTimeout(keyBufferTimer);
     keyBufferTimer = setTimeout(() => {
-      keyBuffer = '';
+      keyBuffer.value = '';
       keyBufferTimer = null;
-    }, 1200);
-    const parsed = Number(keyBuffer);
+    }, 1500);
+    const parsed = Number(keyBuffer.value);
     if (Number.isFinite(parsed)) {
       scoreDraft.value = Math.min(currentEntry.value.maxScore, Math.max(0, parsed));
     }
     return;
   }
-  if (event.key === 'Backspace' && keyBuffer) {
+  if (event.key === 'Backspace' && keyBuffer.value) {
     event.preventDefault();
-    keyBuffer = keyBuffer.slice(0, -1);
-    const parsed = keyBuffer ? Number(keyBuffer) : 0;
+    keyBuffer.value = keyBuffer.value.slice(0, -1);
+    const parsed = keyBuffer.value ? Number(keyBuffer.value) : 0;
     if (Number.isFinite(parsed)) {
       scoreDraft.value = Math.min(currentEntry.value.maxScore, Math.max(0, parsed));
     }
@@ -517,8 +529,8 @@ onBeforeUnmount(() => {
         />
       </div>
       <div class="pipeline-toolbar-group">
-        <span class="pipeline-hotkeys-pill" title="键盘快捷键">
-          <kbd>0–9</kbd> 打分 · <kbd>Enter</kbd> 保存下一份 · <kbd>←/→</kbd> 切卷 · <kbd>Space</kbd> 整页
+        <span class="pipeline-hotkeys-pill" title="支持连续按键输入两位数和小数（如连按 1 和 2 得 12 分，按 Backspace 退格），再按 Enter 保存并跳下一份">
+          <kbd>0–9</kbd> 连续按键（支持两位/小数）· <kbd>Enter</kbd> 保存下一份 · <kbd>←/→</kbd> 切卷 · <kbd>Space</kbd> 整页
         </span>
         <label class="pipeline-toggle">
           <n-switch v-model:value="instantClick" size="small" />
@@ -597,6 +609,9 @@ onBeforeUnmount(() => {
                 class="pipeline-score-number"
               />
               <span class="pipeline-score-max">/ {{ currentEntry.maxScore }} 分</span>
+              <span v-if="keyBuffer" class="pipeline-keybuf-pill">
+                按键：{{ keyBuffer }}
+              </span>
               <n-button size="small" secondary :disabled="saving" @click="nudgeScore(-0.5)">
                 -0.5
               </n-button>
@@ -1144,6 +1159,17 @@ onBeforeUnmount(() => {
 
 .pipeline-empty {
   padding: 48px 0;
+}
+
+.pipeline-keybuf-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid #5eead4;
+  white-space: nowrap;
 }
 
 @media (max-width: 1080px) {

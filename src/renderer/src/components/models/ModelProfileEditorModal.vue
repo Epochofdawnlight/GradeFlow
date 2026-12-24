@@ -33,6 +33,15 @@ const modelsStore = useModelsStore();
 const saving = ref(false);
 const errorMessage = ref('');
 
+const CONTEXT_LIMIT_PRESETS = [
+  { label: '16K', value: 16384 },
+  { label: '32K', value: 32768 },
+  { label: '64K', value: 65536 },
+  { label: '128K', value: 131072 },
+  { label: '256K', value: 262144 },
+  { label: '1M', value: 1048576 },
+] as const;
+
 const form = reactive({
   alias: '',
   modelId: '',
@@ -172,7 +181,7 @@ async function save() {
         />
       </n-form-item>
       <div class="model-number-grid">
-        <n-form-item label="上下文上限（tokens）">
+        <n-form-item label="上下文上限（tokens）" class="model-ctx-item">
           <n-input-number
             v-model:value="form.contextLimit"
             :min="1024"
@@ -180,6 +189,19 @@ async function save() {
             :step="1024"
             style="width: 100%"
           />
+          <div class="ctx-preset-row">
+            <button
+              v-for="preset in CONTEXT_LIMIT_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="ctx-preset-chip"
+              :class="{ active: form.contextLimit === preset.value }"
+              :title="`${preset.label} = ${preset.value.toLocaleString()} tokens`"
+              @click="form.contextLimit = preset.value"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
         </n-form-item>
         <n-form-item label="默认并发数">
           <n-input-number
@@ -274,6 +296,37 @@ async function save() {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.ctx-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.ctx-preset-chip {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.ctx-preset-chip:hover {
+  color: #0f766e;
+  border-color: #5eead4;
+  background: #f0fdfa;
+}
+
+.ctx-preset-chip.active {
+  color: #fff;
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
 }
 
 .model-switch-row {

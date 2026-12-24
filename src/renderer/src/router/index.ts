@@ -1,12 +1,12 @@
 import { createRouter, createWebHashHistory } from 'vue-router';
-import { rememberLocation } from '@/utils/lastLocation';
+import { hasVisitedBefore, rememberLocation } from '@/utils/lastLocation';
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     {
       path: '/',
-      redirect: '/projects',
+      redirect: () => (hasVisitedBefore() ? '/projects' : '/workflow'),
     },
     {
       path: '/projects',

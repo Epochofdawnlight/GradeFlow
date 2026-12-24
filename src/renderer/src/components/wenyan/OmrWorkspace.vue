@@ -568,6 +568,9 @@ function applyStateToDraft(
 const selectedBlockIndex = ref<number | null>(null);
 const authoringMode = ref<WenyanOmrMode>('bubble');
 const addMode = ref(false);
+const qidBoxMode = ref(false);
+const detectingQids = ref(false);
+const pendingDetectedQids = ref<string[]>([]);
 const tuneIndex = ref<number | null>(null);
 /** 分区标注（细边框 + 块外序号徽标）可见性；off 时 block/徽标/采样框都不渲染。 */
 const showRegions = ref(true);
@@ -1041,16 +1044,114 @@ function toggleAddMode(): void {
   }
   addDialog.value = null;
   addDialogError.value = '';
+  qidBoxMode.value = false;
   addMode.value = !addMode.value;
   if (addMode.value) {
     errorText.value = '';
   }
 }
 
+function toggleQidBoxMode(): void {
+  if (busy.value || loading.value || detectingQids.value || !selectedPaperId.value) {
+    return;
+  }
+  addDialog.value = null;
+  addDialogError.value = '';
+  addMode.value = false;
+  qidBoxMode.value = !qidBoxMode.value;
+  if (qidBoxMode.value) {
+    errorText.value = '';
+    setNotice(
+      selectedBlockIndex.value !== null
+        ? `请在答题卡上框选第 ${selectedBlockIndex.value + 1} 块的题号区，松手后自动识别题号`
+        : '请在答题卡上拖动框选选择题题号区，松手后自动识别题号',
+    );
+  }
+}
+
+async function detectOmrQidsFromRect(
+  rect: { pageIndex: number; x: number; y: number; width: number; height: number },
+  explicitBlockIndex?: number | null,
+): Promise<void> {
+  if (!selectedPaperId.value || detectingQids.value) {
+    return;
+  }
+  detectingQids.value = true;
+  errorText.value = '';
+  setNotice('正在识别框选区域内的选择题题号…', true);
+  try {
+    const res = await window.neuromark.wenyan.detectQids(props.projectId, {
+      paperId: selectedPaperId.value,
+      pageIndex: rect.pageIndex,
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+    });
+    const seen = new Set<string>();
+    const extracted: string[] = [];
+    for (const item of res.qids ?? []) {
+      const cleaned = String(item.raw || item.base || '')
+        .replace(/^第\s*/g, '')
+        .replace(/\s*题$/g, '')
+        .trim();
+      if (!cleaned || seen.has(cleaned)) continue;
+      seen.add(cleaned);
+      extracted.push(cleaned);
+    }
+    if (!extracted.length) {
+      errorText.value = '未在该区域识别到有效题号，请框大一点包含完整题号，或在左侧手动填写。';
+      clearNotice();
+      return;
+    }
+    const targetIdx =
+      explicitBlockIndex !== undefined ? explicitBlockIndex : selectedBlockIndex.value;
+    if (targetIdx !== null && targetIdx >= 0 && targetIdx < draft.value.regions.length) {
+      updateBlock(targetIdx, {
+        questionNumbers: extracted,
+        questionCount: extracted.length,
+      });
+      setNotice(
+        `已识别第 ${targetIdx + 1} 块题号：${extracted.join('、')}（共 ${extracted.length} 题）`,
+      );
+      void performSave();
+    } else {
+      pendingDetectedQids.value = extracted;
+      addMode.value = true;
+      setNotice(
+        `已识别题号：${extracted.join('、')}（共 ${extracted.length} 题）。请继续在卡上框选对应的选择题区，将自动带入题号。`,
+        true,
+      );
+    }
+  } catch (err) {
+    errorText.value = `题号识别失败：${errorTextOf(err)}`;
+    clearNotice();
+  } finally {
+    detectingQids.value = false;
+  }
+}
+
+function handleDetectSelectedBlockQids(): void {
+  const idx = selectedBlockIndex.value;
+  const block = selectedBlock.value;
+  if (idx === null || !block) return;
+  void detectOmrQidsFromRect(
+    {
+      pageIndex: block.pageIndex,
+      x: block.x,
+      y: block.y,
+      width: block.width,
+      height: block.height,
+    },
+    idx,
+  );
+}
+
 function cancelAddBlock(): void {
   addDialog.value = null;
   addDialogError.value = '';
   addMode.value = false;
+  qidBoxMode.value = false;
 }
 
 function handleAddRegion(rect: {
@@ -1062,9 +1163,22 @@ function handleAddRegion(rect: {
   if (busy.value || loading.value) {
     return;
   }
+  if (qidBoxMode.value) {
+    qidBoxMode.value = false;
+    void detectOmrQidsFromRect({
+      pageIndex: pageIndex.value,
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+    });
+    return;
+  }
   addMode.value = false;
   const remaining = addDialogRemaining.value;
-  const defaultCount = Math.max(1, Math.min(5, remaining || 1));
+  const defaultCount = pendingDetectedQids.value.length
+    ? pendingDetectedQids.value.length
+    : Math.max(1, Math.min(5, remaining || 1));
   addDialog.value = {
     pageIndex: pageIndex.value,
     x: rect.x,
@@ -1111,6 +1225,10 @@ function confirmAddBlock(): void {
     (sum, block) => sum + Math.max(1, Math.round(Number(block.questionCount) || 1)),
     0,
   );
+  const attachedQids =
+    pendingDetectedQids.value.length === count
+      ? [...pendingDetectedQids.value]
+      : undefined;
   const block: WenyanOmrBlock = {
     id: `R${Date.now()}${Math.floor(Math.random() * 90 + 10)}`,
     pageIndex: clampInt(dialog.pageIndex, 0, 1000, 0),
@@ -1124,7 +1242,9 @@ function confirmAddBlock(): void {
     mode,
     locatedBoxes: null,
     ...(columnCounts ? { columnCounts } : {}),
+    ...(attachedQids ? { questionNumbers: attachedQids } : {}),
   };
+  pendingDetectedQids.value = [];
   regions.push(block);
   const newIndex = regions.length - 1;
   selectedBlockIndex.value = newIndex;
@@ -3165,6 +3285,17 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="omr-zone-btn"
+            :class="{ 'is-active': qidBoxMode }"
+            :aria-pressed="qidBoxMode"
+            :disabled="busy || loading || detectingQids || !selectedPaperId"
+            title="像主观题一样先框选选择题题号区，自动识别非连续题号（如语文 1-3、6-7 题）"
+            @click="toggleQidBoxMode"
+          >
+            {{ detectingQids ? '识别题号中…' : '框选题号区' }}
+          </button>
+          <button
+            type="button"
+            class="omr-zone-btn"
             :disabled="busy || loading || selectedBlockIndex === null"
             @click="deleteSelectedBlock"
           >
@@ -3423,11 +3554,21 @@ onBeforeUnmount(() => {
                 </span>
               </div>
               <label class="omr-zone-field">
-                <span>自定义题号（非连续如语文可填，留空顺延）</span>
+                <span class="omr-qid-label-row">
+                  <span>题号列表</span>
+                  <button
+                    type="button"
+                    class="omr-qid-detect-link"
+                    :disabled="busy || detectingQids || !selectedPaperId"
+                    @click.prevent="handleDetectSelectedBlockQids"
+                  >
+                    {{ detectingQids ? '识别中…' : '识别本块题号' }}
+                  </button>
+                </span>
                 <input
                   class="omr-zone-input"
                   type="text"
-                  placeholder="例如 1-3 或 6,7,10-12"
+                  placeholder="例如 1-3 或 6,7,10-12（留空顺延）"
                   :value="formatCustomQuestionNumbers(selectedBlock.questionNumbers)"
                   :disabled="busy"
                   @change="onBlockQuestionNumbersChange(selectedBlockIndex ?? 0, $event)"
@@ -3713,8 +3854,8 @@ onBeforeUnmount(() => {
               :page-index="pageIndex"
               :page-count="pageCount"
               :blocks="canvasBlocks"
-              :add-mode="addMode"
-              :disabled="busy"
+              :add-mode="addMode || qidBoxMode"
+              :disabled="busy || detectingQids"
               :show-regions="showRegions"
               :show-samples="showSamples"
               :selection-info="selectionInfo"
@@ -4977,6 +5118,33 @@ onBeforeUnmount(() => {
   font-size: 11px;
   line-height: 1.45;
   font-weight: 600;
+}
+
+.omr-qid-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.omr-qid-detect-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--accent-ink, #0f5661);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.omr-qid-detect-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.omr-qid-detect-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .omr-zone-result {

@@ -82,8 +82,8 @@ const effectiveSessionId = computed(() => props.sessionId || localSessionId.valu
 const quickPrompts = [
   '检查当前项目进度，告诉我下一步该做什么',
   '根据当前已批改结果，帮我做一份讲评课错因聚类与讲评提纲',
-  '帮我导出本项目的 10 生一页 A4 学生诊断卡 PDF',
-  '帮我把当前项目的题目与评分细则梳理一遍',
+  '帮我导出本项目的按班横向 A4 成绩与失分反馈表 PDF（仅显示学号）',
+  '帮我核对名册匹配情况，并梳理当前项目的题目与评分细则',
 ];
 
 async function scrollToBottom(): Promise<void> {
@@ -391,6 +391,13 @@ function stepIcon(status: ToolStepView['status']): string {
                   <code>{{ step.action }}</code>
                   <span>{{ step.summary }}</span>
                 </div>
+                <details
+                  v-if="step.args && Object.keys(step.args).length"
+                  class="agent-tool-args"
+                >
+                  <summary>查看参数</summary>
+                  <pre>{{ JSON.stringify(step.args, null, 2) }}</pre>
+                </details>
                 <div v-if="step.deepLinks?.length" class="agent-tool-links">
                   <button
                     v-for="link in step.deepLinks"
@@ -823,5 +830,30 @@ function stepIcon(status: ToolStepView['status']): string {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.agent-tool-args {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.agent-tool-args summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.agent-tool-args pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.05);
+  color: #334155;
+  font-size: 11px;
+  line-height: 1.45;
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

@@ -6681,17 +6681,28 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1440px) {
   .roster-split-layout {
-    grid-template-columns: minmax(0, 1fr) 290px;
+    grid-template-columns: minmax(0, 1fr) 255px;
+  }
+
+  .roster-identity-main {
+    padding: 8px 10px;
+    gap: 6px;
   }
 
   .roster-identity-main .identity-grid {
-    grid-template-columns: minmax(0, 1fr) 210px;
+    grid-template-columns: minmax(0, 1fr) 185px;
     gap: 8px;
   }
 
   .roster-identity-main .region-apply-hint,
+  .workspace-grid .region-apply-hint,
   .trial-model-bar .pane-model-hint {
     display: none;
+  }
+
+  .roster-identity-main .region-apply-bar,
+  .workspace-grid .region-apply-bar {
+    padding: 5px 10px;
   }
 
   .trial-model-bar {
