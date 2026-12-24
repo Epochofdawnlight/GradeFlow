@@ -240,13 +240,36 @@ export async function inspectLocalFile(
     };
   }
 
+  // 任意其他文件：若是小型纯文本文件则自动提取预览，否则返回文件元信息供 Agent 后续调用工具处理
+  if (stat.size <= 2 * 1024 * 1024) {
+    try {
+      const sampleBuf = await fs.readFile(resolved);
+      const isBinary = sampleBuf.subarray(0, 4096).includes(0);
+      if (!isBinary) {
+        const full = sampleBuf.toString('utf8');
+        const truncated = full.length > maxChars;
+        return {
+          filePath: resolved,
+          fileName,
+          ext,
+          kind: 'text',
+          sizeBytes: stat.size,
+          text: truncated ? `${full.slice(0, maxChars)}\n…（内容过长，已截断）` : full,
+          truncated,
+        };
+      }
+    } catch {
+      // fall through to metadata response
+    }
+  }
+
   return {
     filePath: resolved,
     fileName,
     ext,
     kind: 'unknown',
     sizeBytes: stat.size,
-    note: `暂不支持直接解析 ${ext || '未知'} 格式文件。`,
+    note: `已收到 ${ext || '未知格式'} 二进制文件（${(stat.size / 1024).toFixed(1)} KB），暂不支持直接展开正文；若是旧版 .doc 建议另存为 .docx。`,
   };
 }
 

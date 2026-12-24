@@ -193,6 +193,29 @@ function handleDrop(event: DragEvent): void {
   }
 }
 
+function handlePaste(event: ClipboardEvent): void {
+  if (sending.value) return;
+  const dt = event.clipboardData;
+  if (!dt) return;
+  const files: File[] = [];
+  if (dt.files && dt.files.length > 0) {
+    for (const f of Array.from(dt.files)) {
+      files.push(f);
+    }
+  } else if (dt.items && dt.items.length > 0) {
+    for (const item of Array.from(dt.items)) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+  }
+  if (files.length > 0) {
+    event.preventDefault();
+    void addFiles(files);
+  }
+}
+
 function removeAttachment(idx: number): void {
   pendingAttachments.value.splice(idx, 1);
 }
@@ -227,21 +250,30 @@ async function handleSend(customPrompt?: string): Promise<void> {
     emit('session-created', sid);
   }
 
-  const attachments = [...pendingAttachments.value];
+  // 彻底去除 Vue 3 响应式 Proxy，避免 Electron IPC Structured Clone 报 "An object could not be cloned"
+  const rawAttachments: PendingAttachment[] = pendingAttachments.value.map((a) => ({
+    name: String(a.name ?? ''),
+    ...(a.filePath ? { filePath: String(a.filePath) } : {}),
+    ...(a.mimeType ? { mimeType: String(a.mimeType).slice(0, 240) } : {}),
+    ...(a.dataUrl ? { dataUrl: String(a.dataUrl) } : {}),
+    ...(a.text !== undefined ? { text: String(a.text) } : {}),
+  }));
+  const prevInput = inputText.value;
   if (!customPrompt) inputText.value = '';
   pendingAttachments.value = [];
   liveSteps.value = [];
   sending.value = true;
 
   // Optimistic user bubble
+  const optimisticId = `local_${Date.now()}`;
   messages.value.push({
-    id: `local_${Date.now()}`,
+    id: optimisticId,
     sessionId: sid,
     role: 'user',
     content: text || '（已附带文件，请帮我处理）',
     toolSteps: [],
     pendingApproval: null,
-    attachments: attachments.map((a) => ({ name: a.name, filePath: a.filePath })),
+    attachments: rawAttachments.map((a) => ({ name: a.name, filePath: a.filePath })),
     createdAt: new Date().toISOString(),
   });
   await scrollToBottom();
@@ -251,13 +283,21 @@ async function handleSend(customPrompt?: string): Promise<void> {
       sessionId: sid,
       projectId: props.projectId,
       content: text || '请读取我附带的文件，并告诉我如何配置或下一步操作。',
-      attachments,
+      attachments: rawAttachments,
     });
     messages.value = await window.neuromark.agent.listMessages(sid);
     void projectsStore.loadProjectDetail(props.projectId).catch(() => undefined);
     void wenyanStore.load(props.projectId).catch(() => undefined);
     emit('updated');
   } catch (err) {
+    // 发送失败时恢复输入框与附件，避免老师重复选择文件
+    messages.value = messages.value.filter((m) => m.id !== optimisticId);
+    if (!customPrompt && !inputText.value) {
+      inputText.value = prevInput;
+    }
+    if (!pendingAttachments.value.length && rawAttachments.length) {
+      pendingAttachments.value = rawAttachments;
+    }
     message.error(err instanceof Error ? err.message : '阅卷助手调用失败');
   } finally {
     sending.value = false;
@@ -329,7 +369,7 @@ function stepIcon(status: ToolStepView['status']): string {
     @drop.prevent="handleDrop"
   >
     <div v-if="dragActive" class="agent-drop-overlay">
-      松开即可添加 Word / PDF / Excel 名册 / 图片给阅卷助手处理
+      松开即可添加任意文件给阅卷助手处理
     </div>
 
     <div ref="listRef" class="agent-messages">
@@ -488,8 +528,9 @@ function stepIcon(status: ToolStepView['status']): string {
         type="textarea"
         :autosize="{ minRows: compact ? 2 : 3, maxRows: 6 }"
         :disabled="sending"
-        placeholder="输入你的需求，或直接拖入答案 Word/PDF、学生名册 Excel（Enter 发送，Shift+Enter 换行）"
+        placeholder="输入你的需求，或直接粘贴 / 拖入任意文件（Enter 发送，Shift+Enter 换行）"
         @keydown="handleTextareaKeydown"
+        @paste="handlePaste"
       />
 
       <div class="agent-composer-bar">
@@ -498,7 +539,6 @@ function stepIcon(status: ToolStepView['status']): string {
             ref="fileInputRef"
             type="file"
             multiple
-            accept=".docx,.pdf,.xlsx,.xls,.csv,.txt,.md,.json,image/*"
             style="display: none"
             @change="handleFilePick"
           />

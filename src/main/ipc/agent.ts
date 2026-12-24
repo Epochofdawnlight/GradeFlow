@@ -18,7 +18,7 @@ const sendSchema = z.object({
       z.object({
         name: z.string().min(1).max(260),
         filePath: z.string().max(1000).optional(),
-        mimeType: z.string().max(120).optional(),
+        mimeType: z.string().max(260).optional(),
         dataUrl: z.string().max(6 * 1024 * 1024).optional(),
         text: z.string().max(300_000).optional(),
       }),
