@@ -156,6 +156,7 @@ const omrBlockSchema = z.object({
     .max(20)
     .optional(),
   mode: z.enum(['bubble', 'hand']).optional(),
+  questionNumbers: z.array(z.string().trim().min(1).max(32)).max(100).optional(),
   labelRatio: z.number().min(0).max(0.6).optional(),
   topSkip: z.number().min(0).max(0.4).optional(),
   bottomSkip: z.number().min(0).max(0.4).optional(),
