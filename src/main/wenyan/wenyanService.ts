@@ -6571,16 +6571,47 @@ export class WenyanService {
           .filter((region) => region.kind === 'question')
           .map((region) => String(region.qid)),
       );
+      // 汇总真实的机读题号集合（优先使用各分区保存的非连续 questionNumbers，留空时再顺延）
+      const omrQidList: string[] = [];
+      const omrBlocks = Array.isArray(omr.regions) && omr.regions.length ? omr.regions : [];
+      if (omrBlocks.length) {
+        let seqCursor = 1;
+        for (const block of omrBlocks) {
+          const count = Math.max(1, Math.round(Number(block.questionCount) || 1));
+          const nums = Array.isArray(block.questionNumbers) ? block.questionNumbers : [];
+          for (let i = 0; i < count; i += 1) {
+            const custom = nums[i] ? String(nums[i]).trim() : '';
+            if (custom) {
+              omrQidList.push(custom);
+              const asNum = Number(custom);
+              if (Number.isInteger(asNum) && asNum >= seqCursor) {
+                seqCursor = asNum + 1;
+              }
+            } else {
+              omrQidList.push(String(seqCursor++));
+            }
+          }
+        }
+      } else {
+        for (let i = 1; i <= omr.questionCount; i += 1) {
+          omrQidList.push(String(i));
+        }
+      }
+      const omrQidSet = new Set(omrQidList);
       const overlaps = questions
         .filter((question) => framedQids.has(String(question.id)))
-        .map((question) => String(question.id))
-        .filter((key) => /^\d+$/.test(key) && Number(key) >= 1 && Number(key) <= omr.questionCount);
+        .map((question) => String(question.id).trim())
+        .filter((key) => omrQidSet.has(key));
       if (overlaps.length) {
-        const unique = Array.from(new Set(overlaps)).sort(
-          (left, right) => Number(left) - Number(right),
+        const unique = Array.from(new Set(overlaps)).sort((left, right) =>
+          left.localeCompare(right, 'zh-CN', { numeric: true }),
         );
+        const omrSummary =
+          omrQidList.length <= 12
+            ? omrQidList.join('、')
+            : `${omrQidList[0]}…${omrQidList[omrQidList.length - 1]}（共 ${omrQidList.length} 题）`;
         throw new Error(
-          `机读题号 1–${omr.questionCount} 与已框选的主观题号重叠：${unique.join('、')}。请调整已框选的题号，避免同一题重复计分。`,
+          `机读题号（${omrSummary}）与已框选的主观题号重叠：${unique.join('、')}。请调整已框选的题号，避免同一题重复计分。`,
         );
       }
     }
