@@ -231,6 +231,8 @@ function pickRosterFile(): void {
   fileInput.value?.click();
 }
 
+defineExpose({ pickRosterFile });
+
 async function handleFileChange(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];

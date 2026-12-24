@@ -1048,13 +1048,28 @@ function toggleAddMode(): void {
   if (busy.value || loading.value) {
     return;
   }
+  if (!pendingDetectedQids.value.length) {
+    // 强制先框选题号区并识别题号，再框选答题区（与主观题框题逻辑完全一致）
+    toggleQidBoxMode();
+    return;
+  }
   addDialog.value = null;
   addDialogError.value = '';
   qidBoxMode.value = false;
   addMode.value = !addMode.value;
   if (addMode.value) {
     errorText.value = '';
+    setNotice(
+      `请框选对应答题区（已识别题号：${pendingDetectedQids.value.join('、')}，共 ${pendingDetectedQids.value.length} 题）`,
+      true,
+    );
   }
+}
+
+function clearPendingDetectedQids(): void {
+  pendingDetectedQids.value = [];
+  addMode.value = false;
+  clearNotice();
 }
 
 function toggleQidBoxMode(): void {
@@ -1068,9 +1083,8 @@ function toggleQidBoxMode(): void {
   if (qidBoxMode.value) {
     errorText.value = '';
     setNotice(
-      selectedBlockIndex.value !== null
-        ? `请在答题卡上框选第 ${selectedBlockIndex.value + 1} 块的题号区，松手后自动识别题号`
-        : '请在答题卡上拖动框选选择题题号区，松手后自动识别题号',
+      '第 ① 步：请在答题卡上拖动框选选择题「题号区」（如 1、2、5、6、7、10），松手后自动识别题号',
+      true,
     );
   }
 }
@@ -1110,8 +1124,7 @@ async function detectOmrQidsFromRect(
       clearNotice();
       return;
     }
-    const targetIdx =
-      explicitBlockIndex !== undefined ? explicitBlockIndex : selectedBlockIndex.value;
+    const targetIdx = explicitBlockIndex !== undefined ? explicitBlockIndex : null;
     if (targetIdx !== null && targetIdx >= 0 && targetIdx < draft.value.regions.length) {
       updateBlock(targetIdx, {
         questionNumbers: extracted,
@@ -1125,7 +1138,7 @@ async function detectOmrQidsFromRect(
       pendingDetectedQids.value = extracted;
       addMode.value = true;
       setNotice(
-        `已识别题号：${extracted.join('、')}（共 ${extracted.length} 题）。请继续在卡上框选对应的选择题区，将自动带入题号。`,
+        `第 ① 步完成（已识别 ${extracted.join('、')}，共 ${extracted.length} 题）→ 第 ② 步：请直接在答题卡上框选对应的选择题答题区`,
         true,
       );
     }
@@ -3281,24 +3294,44 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="omr-zone-btn is-primary"
-            :class="{ 'is-active': addMode }"
-            :aria-pressed="addMode"
-            :disabled="busy || loading"
-            @click="toggleAddMode"
+            :class="{ 'is-active': qidBoxMode }"
+            :aria-pressed="qidBoxMode"
+            :disabled="busy || loading || detectingQids || !selectedPaperId"
+            title="第 ① 步：先框选选择题题号区，自动识别真实题号（支持非连续题号如 1,2,5,6,7,10）"
+            @click="toggleQidBoxMode"
           >
-            + 新增分区
+            {{ detectingQids ? '识别题号中…' : '① 框选题号区' }}
           </button>
           <button
             type="button"
             class="omr-zone-btn"
-            :class="{ 'is-active': qidBoxMode }"
-            :aria-pressed="qidBoxMode"
-            :disabled="busy || loading || detectingQids || !selectedPaperId"
-            title="像主观题一样先框选选择题题号区，自动识别非连续题号（如语文 1-3、6-7 题）"
-            @click="toggleQidBoxMode"
+            :class="{ 'is-active': addMode, 'is-primary': pendingDetectedQids.length > 0 }"
+            :aria-pressed="addMode"
+            :disabled="busy || loading || !pendingDetectedQids.length"
+            :title="
+              pendingDetectedQids.length
+                ? `第 ② 步：框选对应答题区（已识别：${pendingDetectedQids.join('、')}）`
+                : '请先点「① 框选题号区」识别题号后，再框选对应答题区'
+            "
+            @click="toggleAddMode"
           >
-            {{ detectingQids ? '识别题号中…' : '框选题号区' }}
+            ② 框选答题区
           </button>
+          <span
+            v-if="pendingDetectedQids.length"
+            class="omr-pending-qids-pill"
+            :title="`已识别题号：${pendingDetectedQids.join('、')}，请在卡上框选对应答题区`"
+          >
+            待框：第 {{ pendingDetectedQids.join('、') }} 题
+            <button
+              type="button"
+              class="omr-pending-qids-clear"
+              aria-label="清除待框题号"
+              @click="clearPendingDetectedQids"
+            >
+              ×
+            </button>
+          </span>
           <button
             type="button"
             class="omr-zone-btn"
@@ -3503,7 +3536,7 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div v-else class="omr-zone-side-empty">
-                还没有分区。点“+ 新增分区”后在答题卡上拖动框选。
+                还没有分区。请先点“① 框选题号区”识别题号，再点“② 框选答题区”。
               </div>
               <div class="omr-zone-side-actions">
                 <button
@@ -5151,6 +5184,30 @@ onBeforeUnmount(() => {
 .omr-qid-detect-link:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.omr-pending-qids-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid #5eead4;
+  white-space: nowrap;
+}
+
+.omr-pending-qids-clear {
+  border: none;
+  background: transparent;
+  color: #0f766e;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
 }
 
 .omr-zone-result {

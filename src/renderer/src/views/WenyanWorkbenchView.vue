@@ -957,13 +957,24 @@ async function handleGoWorkspace(): Promise<void> {
     ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-/** 回到名册区域（导入/选择名册与核对表在身份区上方）。 */
+const rosterPanelRef = ref<{ pickRosterFile: () => void } | null>(null);
+
+/** 回到名册区域（导入/选择名册与核对表在右侧栏；若已收起则自动展开）。 */
 async function scrollToRosterPanel(): Promise<void> {
   activeTab.value = 'roster';
+  rosterSideCollapsed.value = false;
   await nextTick();
   document
     .querySelector('.roster-panel')
     ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/** 直接打开名册文件选择器（确保「去导入名册」与右侧「导入名册」按钮完全一致可用）。 */
+async function triggerImportRoster(): Promise<void> {
+  activeTab.value = 'roster';
+  rosterSideCollapsed.value = false;
+  await nextTick();
+  rosterPanelRef.value?.pickRosterFile();
 }
 
 /** 滚动到身份区画布（身份工具在名册识别页固定启用）。 */
@@ -5322,9 +5333,9 @@ onBeforeUnmount(() => {
                         <n-button
                           size="tiny"
                           type="primary"
-                          @click="scrollToRosterPanel"
+                          @click="triggerImportRoster"
                         >
-                          去导入名册
+                          导入名册
                         </n-button>
                       </div>
                     </template>
@@ -5721,6 +5732,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="roster-side-dock-body">
                 <RosterPanel
+                  ref="rosterPanelRef"
                   :project-id="wenyan.projectId"
                   compact
                   @go-workspace="handleGoWorkspace"
