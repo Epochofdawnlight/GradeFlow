@@ -57,27 +57,57 @@ function normalizeLetter(raw, letters) {
   return { letter: '', raw: cleaned, flag: '越界' };
 }
 
+function resolveExpectedQids(questionNumbers, n, start) {
+  if (Array.isArray(questionNumbers) && questionNumbers.length > 0) {
+    const cleaned = questionNumbers
+      .map((q) => String(q == null ? '' : q).replace(/^第\s*|\s*题$/g, '').trim())
+      .filter(Boolean);
+    if (cleaned.length > 0) {
+      const out = [];
+      let cursor = Number.isFinite(Number(cleaned[cleaned.length - 1]))
+        ? Math.round(Number(cleaned[cleaned.length - 1])) + 1
+        : start + cleaned.length;
+      for (let i = 0; i < n; i++) {
+        out.push(i < cleaned.length ? cleaned[i] : String(cursor++));
+      }
+      return { qids: out, isCustom: true };
+    }
+  }
+  return {
+    qids: Array.from({ length: n }, (_, i) => String(start + i)),
+    isCustom: false
+  };
+}
+
 /**
  * 构造识别提示词（含图片）。
- * @param {Object} p { imageDataUrl, questionCount, questionStart, optionCount }
+ * @param {Object} p { imageDataUrl, questionCount, questionStart, questionNumbers, optionCount }
  */
-function buildRecognizeMessages({ imageDataUrl, questionCount, questionStart, optionCount }) {
+function buildRecognizeMessages({ imageDataUrl, questionCount, questionStart, questionNumbers, optionCount }) {
   const n = Math.max(1, Math.min(100, Math.round(Number(questionCount) || 15)));
   const opt = Math.max(2, Math.min(8, Math.round(Number(optionCount) || 4)));
   const start = Math.max(1, Math.round(Number(questionStart) || 1));
   const letters = LETTERS_ALL.slice(0, opt).split('');
   const end = start + n - 1;
+  const { qids, isCustom } = resolveExpectedQids(questionNumbers, n, start);
+  const firstQ = /^\d+$/.test(qids[0]) ? Number(qids[0]) : JSON.stringify(qids[0]);
+  const qDesc = isCustom
+    ? `本块共 ${n} 道题，图中印刷体题号依次为：${qids.join('、')}（注意题号可能不连续）。可选字母只有 ${letters.join('/')}。`
+    : `本块共 ${n} 道题，题号从 ${start} 到 ${end}。可选字母只有 ${letters.join('/')}。`;
+  const qRule = isCustom
+    ? `1. q 必须是图中真实题号（${qids.join('、')} 每个都要有一项，顺序不限）；`
+    : `1. q 必须是图中真实题号（${start}—${end} 每个都要有一项，顺序不限）；`;
   const text = [
     '这张图片是一张答题卡上的「选择题答案表」局部：表里有一行印刷体题号，和一行（或多行）学生手写的字母答案。',
     '',
-    `本块共 ${n} 道题，题号从 ${start} 到 ${end}。可选字母只有 ${letters.join('/')}。`,
+    qDesc,
     '题号可能排成一行，也可能分成多行、每行题数不等——一律以图中印刷体题号为准，不要按你自己数的顺序出题号。',
     '',
     '请输出 JSON（只输出 JSON 对象）：',
-    `{ "answers": [ { "q": ${start}, "a": "B", "box": [x1, y1, x2, y2] }, ... 共 ${n} 项 ] }`,
+    `{ "answers": [ { "q": ${firstQ}, "a": "B", "box": [x1, y1, x2, y2] }, ... 共 ${n} 项 ] }`,
     '',
     '要求：',
-    `1. q 必须是图中真实题号（${start}—${end} 每个都要有一项，顺序不限）；`,
+    qRule,
     '2. a 只写学生手写的原始内容，通常是一个字母；没写就留空字符串；',
     '3. 同一格里学生划掉重写了，a 只写最后留下的那个，并给这一项加 "note":"改涂"；',
     '4. 看不清、或写的不是字母（比如写成数字），a 照你看到的原样写，不要改成合法选项；',
@@ -112,18 +142,18 @@ function boxToPage(box, region) {
   };
 }
 
-/** 把模型返回的各种写法摊平成 qid → 原始项。 */
+/** 把模型返回的各种写法摊平成 规范题号字符串 → 原始项。 */
 function collectItems(parsed) {
   const map = new Map();
   const put = (q, item) => {
-    const id = Math.round(Number(q));
-    if (!Number.isFinite(id) || id < 1) return;
-    if (!map.has(id)) map.set(id, item);
+    const key = String(q == null ? '' : q).replace(/^第\s*|\s*题$/g, '').trim();
+    if (!key) return;
+    if (!map.has(key)) map.set(key, item);
   };
   if (Array.isArray(parsed)) {
     parsed.forEach((it, i) => {
       if (typeof it === 'string') put(i + 1, { a: it });
-      else if (it && typeof it === 'object') put(it.q != null ? it.q : it.题号 != null ? it.题号 : i + 1, it);
+      else if (it && typeof it === 'object') put(it.q != null ? it.q : it.qid != null ? it.qid : it.题号 != null ? it.题号 : i + 1, it);
     });
     return map;
   }
@@ -134,11 +164,11 @@ function collectItems(parsed) {
     if (list) {
       list.forEach((it, i) => {
         if (typeof it === 'string') put(i + 1, { a: it });
-        else if (it && typeof it === 'object') put(it.q != null ? it.q : it.题号 != null ? it.题号 : i + 1, it);
+        else if (it && typeof it === 'object') put(it.q != null ? it.q : it.qid != null ? it.qid : it.题号 != null ? it.题号 : i + 1, it);
       });
       return map;
     }
-    // 直接给映射的写法：{"1":"B","2":"A"}
+    // 直接给映射的写法：{"1":"B","2":"A","10":"C"}
     Object.keys(parsed).forEach((k) => {
       const v = parsed[k];
       if (/^\d+$/.test(k.trim())) put(k, typeof v === 'string' ? { a: v } : v);
@@ -150,13 +180,14 @@ function collectItems(parsed) {
 /**
  * 解析模型返回 → 按真实题号对齐的答案数组。
  * @param {string} content 模型原文
- * @param {Object} p { questionCount, questionStart, optionCount, region }
+ * @param {Object} p { questionCount, questionStart, questionNumbers, optionCount, region }
  */
-function parseRecognize(content, { questionCount, questionStart, optionCount, region }) {
+function parseRecognize(content, { questionCount, questionStart, questionNumbers, optionCount, region }) {
   const n = Math.max(1, Math.min(100, Math.round(Number(questionCount) || 15)));
   const opt = Math.max(2, Math.min(8, Math.round(Number(optionCount) || 4)));
   const start = Math.max(1, Math.round(Number(questionStart) || 1));
   const letters = LETTERS_ALL.slice(0, opt).split('');
+  const { qids: expectedQids, isCustom } = resolveExpectedQids(questionNumbers, n, start);
 
   let parsed = null;
   let parsedOk = false;
@@ -166,14 +197,24 @@ function parseRecognize(content, { questionCount, questionStart, optionCount, re
     // 兜底：模型把答案串成一个字符串，如 {"answers":"BACDB"}
     const joined = parsed.answers || parsed.key || parsed.text || '';
     const chars = toHalf(joined).toUpperCase().replace(/[^A-Z0-9]/g, '').split('');
-    if (chars.length) chars.forEach((c, i) => items.set(i + 1, { a: c }));
+    if (chars.length) chars.forEach((c, i) => items.set(String(i + 1), { a: c }));
   }
-  // 模型常见失误：不给真实题号只给顺序。先按真实题号取，取不到再按顺序兜。
-  const resolve = (offset) => items.get(start + offset) || items.get(offset + 1);
+
+  // 判断模型是按真实印刷体题号回传（如 1,2,5,6,7,10），还是忽略题号只按 1..N 顺序回传
+  const customBeyondSeq = isCustom && expectedQids.some((q, idx) => q !== String(idx + 1) && items.has(q));
+  const resolve = (offset) => {
+    const expected = expectedQids[offset];
+    if (items.has(expected)) return items.get(expected);
+    if (!customBeyondSeq) {
+      return items.get(String(start + offset)) || items.get(String(offset + 1));
+    }
+    return undefined;
+  };
 
   const answers = [];
   let covered = 0;
   for (let i = 0; i < n; i++) {
+    const expected = expectedQids[i];
     const item = resolve(i);
     const rawText = item ? (item.a != null ? item.a : item.answer != null ? item.answer : item.答案) : '';
     const norm = normalizeLetter(rawText, letters);
@@ -182,7 +223,8 @@ function parseRecognize(content, { questionCount, questionStart, optionCount, re
     if (!flag && /改|涂|重写|划掉/.test(note)) flag = '改涂';
     if (norm.letter) covered++;
     answers.push({
-      qid: start + i,
+      qid: /^\d+$/.test(expected) ? Number(expected) : expected,
+      slotIndex: i,
       letter: norm.letter,
       raw: norm.raw,
       flag,
@@ -207,7 +249,7 @@ function parseRecognize(content, { questionCount, questionStart, optionCount, re
  * 调用视觉模型识别手写答案表。
  * @param {Object} p { channel, imageDataUrl, questionCount, questionStart, optionCount, region, logger }
  */
-async function recognizeHandTable({ channel, imageDataUrl, questionCount = 15, questionStart = 1, optionCount = 4, region = null, logger = () => {} }) {
+async function recognizeHandTable({ channel, imageDataUrl, questionCount = 15, questionStart = 1, questionNumbers = undefined, optionCount = 4, region = null, logger = () => {} }) {
   if (!channel || channel.channel !== 'custom') {
     throw new LlmError('CONFIG_MISSING', '手写答案表识别需要支持图片的自定义模型接口，请在「全局设置 → 模型与调用」中配置');
   }
@@ -215,7 +257,7 @@ async function recognizeHandTable({ channel, imageDataUrl, questionCount = 15, q
   if (!/^data:image\//.test(dataUrl)) {
     throw new LlmError('NO_IMAGE', '没有可用的答案表图片，请先导入答题卡原图并框选答案表区域');
   }
-  const messages = buildRecognizeMessages({ imageDataUrl: dataUrl, questionCount, questionStart, optionCount });
+  const messages = buildRecognizeMessages({ imageDataUrl: dataUrl, questionCount, questionStart, questionNumbers, optionCount });
   logger('调用视觉模型：识别手写答案表');
   const res = await llm.callChat(channel, messages, {
     timeoutMs: channel.timeoutMs,
@@ -223,7 +265,7 @@ async function recognizeHandTable({ channel, imageDataUrl, questionCount = 15, q
     logger: (m) => logger(m),
     label: '手写答案表'
   });
-  const out = parseRecognize(res.content, { questionCount, questionStart, optionCount, region });
+  const out = parseRecognize(res.content, { questionCount, questionStart, questionNumbers, optionCount, region });
   if (!out.covered && !out.blank) {
     throw new LlmError('BAD_RESPONSE', '这一块没有认到任何手写字母，请确认框住的是答案行，或改用逐题人工核对');
   }

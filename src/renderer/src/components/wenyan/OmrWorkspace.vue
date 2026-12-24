@@ -635,7 +635,13 @@ function blockOptionCount(block: WenyanOmrBlock): number {
   return resolveOmrOptionCount(block, draft.value.optionCount);
 }
 
-function blockRangeText(start: number, end: number): string {
+function blockRangeText(start: number, end: number, questionNumbers?: string[]): string {
+  if (Array.isArray(questionNumbers) && questionNumbers.length > 0) {
+    if (questionNumbers.length <= 6) {
+      return `第 ${questionNumbers.join('、')} 题`;
+    }
+    return `第 ${questionNumbers[0]}…${questionNumbers[questionNumbers.length - 1]} 题（${questionNumbers.length}题）`;
+  }
   return start === end ? `第 ${start} 题` : `第 ${start}–${end} 题`;
 }
 
@@ -3490,7 +3496,7 @@ onBeforeUnmount(() => {
                     </span>
                   </span>
                   <span class="omr-zone-block-row-meta">
-                    {{ blockRangeText(blockRanges[index]?.start ?? 1, blockRanges[index]?.end ?? 1) }}
+                    {{ blockRangeText(blockRanges[index]?.start ?? 1, blockRanges[index]?.end ?? 1, block.questionNumbers) }}
                     · {{ blockOptionCount(block) }} 选项 · 第
                     {{ block.pageIndex + 1 }} 页
                   </span>
@@ -3550,7 +3556,7 @@ onBeforeUnmount(() => {
                   第 {{ (selectedBlockIndex ?? 0) + 1 }} 块设置
                 </span>
                 <span class="omr-zone-badge">
-                  第 {{ selectedRange?.start }}–{{ selectedRange?.end }} 题
+                  {{ blockRangeText(selectedRange?.start ?? 1, selectedRange?.end ?? 1, selectedBlock.questionNumbers) }}
                 </span>
               </div>
               <label class="omr-zone-field">

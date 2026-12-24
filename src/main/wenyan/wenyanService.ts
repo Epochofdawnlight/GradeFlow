@@ -326,12 +326,14 @@ interface WenyanCoreModules {
       imageDataUrl: string;
       questionCount?: number;
       questionStart?: number;
+      questionNumbers?: string[];
       optionCount?: number;
       region?: { x: number; y: number; w: number; h: number } | null;
       logger?: (message: string) => void;
     }) => Promise<{
       answers: Array<{
-        qid: number;
+        qid: number | string;
+        slotIndex?: number;
         letter: string;
         raw: string;
         flag: string;
@@ -2790,8 +2792,16 @@ export class WenyanService {
     if (!engineResult || !Array.isArray(engineResult.results)) {
       throw new Error('机读结果数据不完整，无法改判。');
     }
-    const index = Math.round(Number(rawQid)) - 1;
-    if (!Number.isInteger(index) || index < 0 || index >= engineResult.results.length) {
+    let index = engineResult.results.findIndex(
+      (r) => String(r?.qid ?? '').trim() === rawQid,
+    );
+    if (index < 0) {
+      const numericIdx = Math.round(Number(rawQid)) - 1;
+      if (Number.isInteger(numericIdx) && numericIdx >= 0 && numericIdx < engineResult.results.length) {
+        index = numericIdx;
+      }
+    }
+    if (index < 0 || index >= engineResult.results.length) {
       throw new Error('要改判的题号不在本次机读结果中。');
     }
     const item = engineResult.results[index] as WenyanQuestionResult &
@@ -3818,6 +3828,7 @@ export class WenyanService {
           imageDataUrl,
           questionCount: range.count,
           questionStart: range.start,
+          questionNumbers: block.questionNumbers,
           optionCount: range.optionCount,
           region: {
             x: blockRect.x,
@@ -3830,11 +3841,11 @@ export class WenyanService {
           throw Object.assign(new Error('已取消'), { code: 'ABORTED' });
         }
         const handBlank = hand.blank === true;
-        const byQid = new Map<number, (typeof hand.answers)[number]>();
+        const byQidStr = new Map<string, (typeof hand.answers)[number]>();
         for (const answer of hand.answers ?? []) {
-          const qid = Math.round(Number(answer?.qid));
-          if (Number.isFinite(qid) && qid >= 1 && !byQid.has(qid)) {
-            byQid.set(qid, answer);
+          const key = String(answer?.qid ?? '').trim();
+          if (key && !byQidStr.has(key)) {
+            byQidStr.set(key, answer);
           }
         }
         for (let local = 0; local < range.count; local += 1) {
@@ -3842,7 +3853,14 @@ export class WenyanService {
           if (globalIndex < 0 || globalIndex >= omr.questionCount) {
             continue;
           }
-          const answer = byQid.get(range.start + local);
+          const expectedQid =
+            block.questionNumbers && block.questionNumbers[local]
+              ? String(block.questionNumbers[local]).trim()
+              : String(range.start + local);
+          const answer =
+            (hand.answers ?? [])[local] ??
+            byQidStr.get(expectedQid) ??
+            byQidStr.get(String(range.start + local));
           const letter = answer?.letter ? String(answer.letter) : '';
           const raw = answer ? String(answer.raw || '') : '';
           const flag = answer ? String(answer.flag || '') : '空缺';
