@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 
 interface ZipModule {
   buildZip: (entries: Array<{ name: string; data: Buffer }>) => Buffer;
-  parseZip: (buf: Buffer) => Array<{ name: string; data: Buffer }>;
+  parseZip: (buf: Buffer) => Map<string, Buffer> | Array<{ name: string; data: Buffer }>;
 }
 
 function loadZipModule(): ZipModule {
@@ -222,8 +222,15 @@ export async function importProjectBundle(
 
   const zipBuf = await fs.readFile(picked.filePaths[0]);
   const { parseZip } = loadZipModule();
-  const entries = parseZip(zipBuf);
-  const byName = new Map(entries.map((e) => [e.name, e.data]));
+  const parsedZip = parseZip(zipBuf);
+  const byName: Map<string, Buffer> =
+    parsedZip instanceof Map
+      ? parsedZip
+      : new Map(
+          Array.isArray(parsedZip)
+            ? parsedZip.map((e) => [e.name, e.data] as [string, Buffer])
+            : [],
+        );
 
   const manifestRaw = byName.get('manifest.json');
   const dataRaw = byName.get('bundle-data.json');
@@ -263,11 +270,11 @@ export async function importProjectBundle(
   const oldRootPath = String(manifest.sourceRootPath || '');
 
   // 1) 解压 originals/ 答卷图片到新项目目录
-  for (const entry of entries) {
-    if (!entry.name.startsWith('originals/')) continue;
-    const target = path.join(newRootPath, entry.name);
+  for (const [entryName, entryData] of byName.entries()) {
+    if (!entryName.startsWith('originals/')) continue;
+    const target = path.join(newRootPath, entryName);
     await fs.ensureDir(path.dirname(target));
-    await fs.writeFile(target, entry.data);
+    await fs.writeFile(target, entryData);
   }
 
   // 2) 在事务中写入项目关联表（自动替换 project_id、主键冲突保护与路径前缀）
