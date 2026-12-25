@@ -163,14 +163,19 @@ export async function exportProjectBundle(
     },
   ];
 
-  if (options.includePapers && project.rootPath) {
-    const originalsDir = path.join(project.rootPath, 'originals');
-    const files = await walkFiles(originalsDir, 'originals');
-    for (const f of files) {
-      zipEntries.push({
-        name: f.rel,
-        data: await fs.readFile(f.abs),
-      });
+  if (project.rootPath) {
+    const dirsToPack = options.includePapers
+      ? ['originals', 'results', 'scanned', 'reference-answer']
+      : ['reference-answer'];
+    for (const dirName of dirsToPack) {
+      const absDir = path.join(project.rootPath, dirName);
+      const files = await walkFiles(absDir, dirName);
+      for (const f of files) {
+        zipEntries.push({
+          name: f.rel,
+          data: await fs.readFile(f.abs),
+        });
+      }
     }
   }
 
@@ -269,12 +274,19 @@ export async function importProjectBundle(
   const newRootPath = created.rootPath;
   const oldRootPath = String(manifest.sourceRootPath || '');
 
-  // 1) 解压 originals/ 答卷图片到新项目目录
+  // 1) 解压 originals/、results/、scanned/、reference-answer/ 到新项目目录
+  const ALLOWED_PREFIXES = ['originals/', 'results/', 'scanned/', 'reference-answer/'];
   for (const [entryName, entryData] of byName.entries()) {
-    if (!entryName.startsWith('originals/')) continue;
+    if (!ALLOWED_PREFIXES.some((prefix) => entryName.startsWith(prefix))) continue;
     const target = path.join(newRootPath, entryName);
     await fs.ensureDir(path.dirname(target));
-    await fs.writeFile(target, entryData);
+    if (entryName.startsWith('results/') && entryName.endsWith('.json') && oldRootPath) {
+      const text = entryData.toString('utf8');
+      const rewritten = String(replacePathPrefix(text, oldRootPath, newRootPath));
+      await fs.writeFile(target, rewritten, 'utf8');
+    } else {
+      await fs.writeFile(target, entryData);
+    }
   }
 
   // 2) 在事务中写入项目关联表（自动替换 project_id、主键冲突保护与路径前缀）
@@ -300,10 +312,16 @@ export async function importProjectBundle(
   }
 
   const tx = db.transaction(() => {
-    // 同步 projects.settings_json
+    // 同步 projects.settings_json 与（完整包时的）stats_json
     if (bundle.project?.settings_json) {
       db.prepare('UPDATE projects SET settings_json = ? WHERE id = ?').run(
         bundle.project.settings_json,
+        newProjectId,
+      );
+    }
+    if (manifest.includePapers && bundle.project?.stats_json) {
+      db.prepare('UPDATE projects SET stats_json = ? WHERE id = ?').run(
+        bundle.project.stats_json,
         newProjectId,
       );
     }
