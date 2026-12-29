@@ -1,0 +1,113 @@
+name: build-macos
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon (M1-M4)
+            runs_on: macos-15
+            arch: arm64
+            artifact_name: gradeflow-macos-arm64
+          - name: macOS Intel (x64)
+            runs_on: macos-15-intel
+            arch: x64
+            artifact_name: gradeflow-macos-x64
+
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+      CMAKE_BUILD_PARALLEL_LEVEL: '4'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore Electron download caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/electron
+            .cache/electron-builder
+          key: ${{ runner.os }}-${{ matrix.arch }}-electron-cache-v1-${{ hashFiles('package-lock.json') }}
+
+      - name: Restore native build cache
+        uses: actions/cache@v4
+        with:
+          path: build/native
+          key: ${{ runner.os }}-${{ matrix.arch }}-native-build-v1-${{ hashFiles('scripts/build-native.mjs', 'src-native/scancpp/CMakeLists.txt', 'src-native/scancpp/src/**', 'src-native/scancpp/include/**') }}
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build native addon and Electron bundles
+        run: npm run build
+
+      - name: Package macOS DMG
+        run: npm run package
+
+      - name: Verify macOS .app signature, native addons and launch smoke-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find release -maxdepth 2 -name "阅流.app" -type d | head -n 1)
+          echo "Found app bundle: $APP_PATH"
+          test -n "$APP_PATH"
+
+          echo "=== Checking native addon Mach-O architectures ==="
+          file "$APP_PATH/Contents/Resources/native/darwin-${{ matrix.arch }}/scancpp_node.node" || true
+          find "$APP_PATH/Contents/Resources/app.asar.unpacked" -name "*.node" -exec file {} \; || true
+
+          echo "=== Checking code signature ==="
+          if ! codesign --verify --deep --strict "$APP_PATH"; then
+            echo "Re-applying ad-hoc signature..."
+            codesign --force --deep --sign - "$APP_PATH"
+            codesign --verify --deep --strict "$APP_PATH"
+          fi
+
+          echo "=== Smoke-launching 阅流.app on real macOS ==="
+          "$APP_PATH/Contents/MacOS/阅流" --no-sandbox >/tmp/gradeflow-mac.log 2>&1 &
+          APP_PID=$!
+          sleep 6
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "SUCCESS: 阅流.app stayed running cleanly for 6 seconds (PID $APP_PID)"
+            kill "$APP_PID" || true
+          else
+            echo "ERROR: 阅流.app exited prematurely!"
+            cat /tmp/gradeflow-mac.log || true
+            exit 1
+          fi
+
+          echo "=== Checking DMG output ==="
+          ls -lh release/*.dmg
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release/*.dmg
+          if-no-files-found: error
+          retention-days: 14

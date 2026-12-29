@@ -32,7 +32,10 @@ extraResources:
     to: icon.png
 mac:
   category: public.app-category.education
+  icon: build/icons/512x512@2x.png
   artifactName: 阅流-${version}-macos-${arch}.${ext}
+  hardenedRuntime: false
+  gatekeeperAssess: false
   target:
     - dmg
 win:
