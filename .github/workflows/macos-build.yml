@@ -63,8 +63,10 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Build native addon and Electron bundles
-        run: npm run build
+      - name: Build Electron main, preload and renderer bundles
+        run: |
+          npm run typecheck
+          node ./node_modules/electron-vite/bin/electron-vite.js build
 
       - name: Package macOS DMG
         run: npm run package
@@ -78,7 +80,6 @@ jobs:
           test -n "$APP_PATH"
 
           echo "=== Checking native addon Mach-O architectures ==="
-          file "$APP_PATH/Contents/Resources/native/darwin-${{ matrix.arch }}/scancpp_node.node" || true
           find "$APP_PATH/Contents/Resources/app.asar.unpacked" -name "*.node" -exec file {} \; || true
 
           echo "=== Checking code signature ==="
